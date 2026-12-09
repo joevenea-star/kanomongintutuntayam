@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { AnimalDef, AnimalId } from '../game/animalsData';
+import { OfflineIndicator } from './OfflineIndicator';
 
 interface GameHudProps {
   score: number;
@@ -82,24 +83,27 @@ export function GameHud({
       {/* Top Bar: Score Cluster (Left) | Target Word Prompt (Center) | Utility Icons (Right) */}
       <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-4">
         {/* Top-Left Score & Progress Cluster */}
-        <div
-          data-testid="hud-scoreboard"
-          className="pointer-events-auto bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-2xl px-4 py-2.5 shadow-lg min-w-[148px]"
-        >
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#92400E]">
-            Skor · Tayam
+        <div className="flex flex-col items-start gap-1.5">
+          <div
+            data-testid="hud-scoreboard"
+            className="pointer-events-auto bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-2xl px-4 py-2.5 shadow-lg min-w-[148px]"
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#92400E]">
+              Skor · Tayam
+            </div>
+            <div className="flex items-baseline gap-2.5">
+              <span data-testid="hud-score" className="font-display text-2xl sm:text-3xl font-bold text-[#15803D] tabular-nums">
+                {Math.round(score)}
+              </span>
+              <span className="text-xs sm:text-sm font-semibold text-[#374151] tabular-nums">
+                {foundCount}/{totalCount}
+              </span>
+            </div>
+            <div className="text-xs text-[#6B7280] tabular-nums">
+              Streak {streak}
+            </div>
           </div>
-          <div className="flex items-baseline gap-2.5">
-            <span data-testid="hud-score" className="font-display text-2xl sm:text-3xl font-bold text-[#15803D] tabular-nums">
-              {Math.round(score)}
-            </span>
-            <span className="text-xs sm:text-sm font-semibold text-[#374151] tabular-nums">
-              {foundCount}/{totalCount}
-            </span>
-          </div>
-          <div className="text-xs text-[#6B7280] tabular-nums">
-            Streak {streak}
-          </div>
+          <OfflineIndicator compact />
         </div>
 
         {/* Top-Center Target Word Prompt */}

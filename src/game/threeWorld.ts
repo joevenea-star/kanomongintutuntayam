@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { soundEngine } from './audio';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ANIMALS, type AnimalId } from './animalsData';
 import {
@@ -387,6 +388,7 @@ export function createMeadowWorld(
             tapCandidateAnimalId = id;
           } else {
             // Walk smoothly toward the clicked animal and select upon arrival
+            soundEngine.warmUpSpeechFromSilentGesture();
             const approachDist = 2.3;
             const scale = (dist - approachDist) / dist;
             clickTargetPos = {
@@ -402,6 +404,7 @@ export function createMeadowWorld(
 
     const groundHits = raycaster.intersectObject(terrain, false);
     if (groundHits.length > 0) {
+      soundEngine.warmUpSpeechFromSilentGesture();
       const pt = groundHits[0].point;
       clickTargetPos = clampPlayerToMeadow(pt.x, pt.z);
       pendingClickAnimalId = null;

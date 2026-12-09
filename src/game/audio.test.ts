@@ -5,8 +5,10 @@ import {
   formatPromptVoice,
   formatWrongVoice,
   getSpokenWord,
+  isAppleMobileDevice,
   pickBestSpeechVoice,
   pickIndonesianVoice,
+  resolveUtteranceConfig,
   VICTORY_VOICE_TEXT,
 } from './audio';
 
@@ -68,4 +70,17 @@ test('pickBestSpeechVoice falls back from id-ID to ms-MY then default voice for 
     ])?.name,
     'Samantha',
   );
+});
+
+test('resolveUtteranceConfig avoids uninstalled id-ID lock on iOS when voices list is empty', () => {
+  assert.equal(isAppleMobileDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)'), true);
+  assert.equal(isAppleMobileDevice('Mozilla/5.0 (Linux; Android 14)'), false);
+
+  const iosEmpty = resolveUtteranceConfig([], true, 'en_US');
+  assert.equal(iosEmpty.voice, null);
+  assert.equal(iosEmpty.lang, 'en-US');
+
+  const desktopEmpty = resolveUtteranceConfig([], false, 'en-US');
+  assert.equal(desktopEmpty.voice, null);
+  assert.equal(desktopEmpty.lang, 'id-ID');
 });

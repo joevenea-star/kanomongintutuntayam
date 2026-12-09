@@ -71,7 +71,8 @@ interface VictoryModalProps {
   elapsedSeconds: number;
   mistakes: number;
   isSignedIn: boolean;
-  syncState: 'idle' | 'saving' | 'saved' | 'error';
+  isOnline: boolean;
+  syncState: 'idle' | 'saving' | 'saved' | 'offline' | 'error';
   onGoogleSignIn: () => void;
   onPlayAgain: () => void;
   onOpenStudy: () => void;
@@ -83,6 +84,7 @@ export function VictoryModal({
   elapsedSeconds,
   mistakes,
   isSignedIn,
+  isOnline,
   syncState,
   onGoogleSignIn,
   onPlayAgain,
@@ -147,18 +149,26 @@ export function VictoryModal({
               className={`rounded-xl px-3 py-2 border ${
                 syncState === 'saved'
                   ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
-                  : syncState === 'error'
-                    ? 'bg-[#FEF2F2] border-[#FCA5A5] text-[#991B1B]'
-                    : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                  : syncState === 'offline'
+                    ? 'bg-[#FFFBEB] border-[#F59E0B] text-[#92400E]'
+                    : syncState === 'error'
+                      ? 'bg-[#FEF2F2] border-[#FCA5A5] text-[#991B1B]'
+                      : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
               }`}
             >
               {syncState === 'saving'
                 ? 'Menyimpan rekod ke Firebase...'
                 : syncState === 'saved'
                   ? 'Skor berjaya disimpan ke Firebase.'
-                  : syncState === 'error'
-                    ? 'Gagal menyimpan rekod ke Firebase.'
-                    : 'Sedia untuk menyimpan rekod.'}
+                  : syncState === 'offline'
+                    ? 'Skor disimpan luar talian (akan disegerak apabila ada internet).'
+                    : syncState === 'error'
+                      ? 'Gagal menyimpan rekod ke Firebase.'
+                      : 'Sedia untuk menyimpan rekod.'}
+            </div>
+          ) : !isOnline ? (
+            <div className="rounded-xl px-3 py-2 bg-[#FFFBEB] border border-[#F59E0B] text-[#92400E]">
+              Skor disimpan secara tempatan pada peranti ini (Mod Luar Talian).
             </div>
           ) : (
             <button

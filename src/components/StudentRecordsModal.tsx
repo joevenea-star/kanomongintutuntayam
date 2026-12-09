@@ -5,6 +5,7 @@ import {
   type GameSessionRecord,
   type StudentProfileRecord,
 } from '../services/gameRecords';
+import { getLocalSessionHistory, getPendingSessions } from '../services/offlineQueue';
 
 interface StudentRecordsModalProps {
   uid: string;
@@ -20,19 +21,63 @@ function formatDuration(seconds: number): string {
 
 export function StudentRecordsModal({ uid, profile, onClose }: StudentRecordsModalProps) {
   const [sessions, setSessions] = useState<GameSessionRecord[]>([]);
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isOfflineFallback, setIsOfflineFallback] = useState(false);
 
   useEffect(() => {
     let active = true;
     const run = async () => {
       setLoading(true);
       setErrorMsg(null);
+      const pending = getPendingSessions();
+      if (active) {
+        setPendingIds(new Set(pending.map((item) => item.id)));
+      }
+      const localRows = getLocalSessionHistory(uid);
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (active) {
+          setSessions(localRows);
+          setIsOfflineFallback(true);
+          setLoading(false);
+        }
+        return;
+      }
+
       try {
-        const rows = await loadMyGameSessions(uid);
-        if (active) setSessions(rows);
+        const cloudRows = await loadMyGameSessions(uid);
+        const pendingLocal = pending
+          .filter((item) => item.uid === uid || item.uid === null)
+          .map((item) => ({
+            id: item.id,
+            uid: item.uid || uid,
+            studentName: item.studentName,
+            score: item.score,
+            mistakes: item.mistakes,
+            bestStreak: item.bestStreak,
+            elapsedSeconds: item.elapsedSeconds,
+            foundCount: item.foundCount,
+            stars: item.stars,
+            createdAtMs: item.createdAtMs,
+          }));
+        const merged = [...pendingLocal, ...cloudRows].sort(
+          (a, b) => b.createdAtMs - a.createdAtMs,
+        );
+        if (active) {
+          setSessions(merged);
+          setIsOfflineFallback(false);
+        }
       } catch {
-        if (active) setErrorMsg('Gagal memuatkan rekod permainan.');
+        if (active) {
+          if (localRows.length > 0) {
+            setSessions(localRows);
+            setIsOfflineFallback(true);
+          } else {
+            setErrorMsg('Gagal memuatkan rekod permainan.');
+          }
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -80,6 +125,12 @@ export function StudentRecordsModal({ uid, profile, onClose }: StudentRecordsMod
         </div>
 
         <div className="overflow-y-auto p-4 sm:p-6">
+          {isOfflineFallback && (
+            <div className="rounded-xl bg-[#FFFBEB] border border-[#F59E0B] text-[#92400E] px-4 py-2.5 text-xs font-medium mb-4">
+              Menunjukkan rekod luar talian yang disimpan di peranti ini.
+            </div>
+          )}
+
           {errorMsg && (
             <div
               role="alert"
@@ -91,7 +142,7 @@ export function StudentRecordsModal({ uid, profile, onClose }: StudentRecordsMod
 
           {loading ? (
             <div className="py-10 text-center text-sm text-[#4B5563]">
-              Memuatkan rekod daripada Firebase...
+              Memuatkan rekod permainan...
             </div>
           ) : sessions.length === 0 ? (
             <div className="py-10 text-center text-sm text-[#4B5563] bg-white rounded-2xl border border-[#E5E7EB]">
@@ -99,29 +150,39 @@ export function StudentRecordsModal({ uid, profile, onClose }: StudentRecordsMod
             </div>
           ) : (
             <div className="space-y-2.5">
-              {sessions.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 bg-white border border-[#E5E7EB] rounded-2xl px-4 py-3"
-                >
-                  <div>
-                    <div className="font-display text-lg font-bold text-[#15803D] tabular-nums">
-                      {item.score} mata
+              {sessions.map((item) => {
+                const isPending = pendingIds.has(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 bg-white border border-[#E5E7EB] rounded-2xl px-4 py-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-display text-lg font-bold text-[#15803D] tabular-nums">
+                          {item.score} mata
+                        </span>
+                        {isPending && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]">
+                            Menanti internet
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#4B5563] tabular-nums">
+                        {item.stars}/3 bintang · {item.mistakes} kesilapan · Masa {formatDuration(item.elapsedSeconds)}
+                      </div>
                     </div>
-                    <div className="text-xs text-[#4B5563] tabular-nums">
-                      {item.stars}/3 bintang · {item.mistakes} kesilapan · Masa {formatDuration(item.elapsedSeconds)}
+                    <div className="text-xs text-[#6B7280] text-right">
+                      {item.createdAtMs
+                        ? new Date(item.createdAtMs).toLocaleDateString('ms-MY', {
+                            day: '2-digit',
+                            month: 'short',
+                          })
+                        : 'Baru'}
                     </div>
                   </div>
-                  <div className="text-xs text-[#6B7280] text-right">
-                    {item.createdAtMs
-                      ? new Date(item.createdAtMs).toLocaleDateString('ms-MY', {
-                          day: '2-digit',
-                          month: 'short',
-                        })
-                      : 'Baru'}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

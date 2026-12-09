@@ -1,5 +1,7 @@
 import { Award, BookOpen, LogOut, Play, ShieldCheck } from 'lucide-react';
 import type { StudentProfileRecord } from '../services/gameRecords';
+import { OfflineIndicator } from './OfflineIndicator';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleOverlayProps {
   onStart: () => void;
@@ -10,6 +12,8 @@ interface TitleOverlayProps {
   authBusy: boolean;
   authError: string | null;
   profile: StudentProfileRecord | null;
+  isOnline: boolean;
+  pendingCount: number;
   onGoogleSignIn: () => void;
   onSignOut: () => void;
   onOpenRecords: () => void;
@@ -48,6 +52,8 @@ export function TitleOverlay({
   authBusy,
   authError,
   profile,
+  isOnline,
+  pendingCount,
   onGoogleSignIn,
   onSignOut,
   onOpenRecords,
@@ -55,12 +61,18 @@ export function TitleOverlay({
 }: TitleOverlayProps) {
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between gap-3 p-4 sm:p-8 pointer-events-none">
-      {/* Top-Right Google Account & Role Bar */}
-      <div className="flex flex-col items-end gap-2">
-        <div
-          data-testid="account-bar"
-          className="pointer-events-auto bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-2xl px-3.5 py-2 shadow-lg flex flex-wrap items-center gap-2.5 max-w-full"
-        >
+      {/* Top Bar: PWA Install + Offline Status (Left) | Google Account & Role Bar (Right) */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <OfflineIndicator pendingCount={pendingCount} />
+          <PWAInstallButton />
+        </div>
+
+        <div className="flex flex-col items-end gap-2 ml-auto">
+          <div
+            data-testid="account-bar"
+            className="pointer-events-auto bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-2xl px-3.5 py-2 shadow-lg flex flex-wrap items-center gap-2.5 max-w-full"
+          >
           {!authReady ? (
             <span className="text-xs font-medium text-[#4B5563]">Menyemak akaun...</span>
           ) : isSignedIn && profile ? (
@@ -144,6 +156,7 @@ export function TitleOverlay({
             {authError}
           </div>
         )}
+        </div>
       </div>
 
       {/* Primary Title Card anchored cleanly on left/center-left leaving 3D vista open */}
@@ -204,10 +217,17 @@ export function TitleOverlay({
           </button>
         </div>
 
-        {!isSignedIn && authReady && (
-          <p className="mt-4 text-xs text-[#4B5563]">
-            Murid &amp; Admin: tekan <span className="font-semibold text-[#1C2B1E]">Log Masuk Google</span> di atas untuk simpan markah ke Firebase.
+        {!isOnline ? (
+          <p className="mt-4 text-xs text-[#92400E] font-medium">
+            Mod Luar Talian aktif — teruskan bermain tanpa internet; skor disimpan di peranti dan akan disegerak apabila dalam talian.
           </p>
+        ) : (
+          !isSignedIn &&
+          authReady && (
+            <p className="mt-4 text-xs text-[#4B5563]">
+              Murid &amp; Admin: tekan <span className="font-semibold text-[#1C2B1E]">Log Masuk Google</span> di atas untuk simpan markah ke Firebase (boleh juga main luar talian).
+            </p>
+          )
         )}
       </div>
 

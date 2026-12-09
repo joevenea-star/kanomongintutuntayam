@@ -4,6 +4,7 @@ import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { GameCanvas } from './components/GameCanvas';
 import { GameHud } from './components/GameHud';
 import { PauseModal, StudyModal, VictoryModal } from './components/Modals';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { StudentRecordsModal } from './components/StudentRecordsModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { auth, googleProvider } from './firebase';
@@ -16,11 +17,19 @@ import {
   type GameProgressState,
 } from './game/gameLogic';
 import type { WorldController } from './game/threeWorld';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   saveCompletedGameSession,
   syncSignedInUserProfile,
   type StudentProfileRecord,
 } from './services/gameRecords';
+import {
+  buildPendingSession,
+  enqueuePendingSession,
+  flushPendingSessionsToCloud,
+  getPendingSessions,
+  recordLocalSessionHistory,
+} from './services/offlineQueue';
 
 const BEST_SCORE_STORAGE_KEY = 'kadazan_tayam_best_score_v1';
 
@@ -66,7 +75,9 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<StudentProfileRecord | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'offline' | 'error'>('idle');
+  const isOnline = useOnlineStatus();
+  const [pendingCount, setPendingCount] = useState<number>(() => getPendingSessions().length);
   const sessionSavedRef = useRef(false);
 
   const worldRef = useRef<WorldController | null>(null);
@@ -143,16 +154,66 @@ export default function App() {
     }
   }, []);
 
-  // Automatically persist completed round to Firestore once when entering gameover while signed in
+  // Flush any queued offline rounds to Firestore once connectivity and auth are active
+  useEffect(() => {
+    if (!isOnline || !authReady || !authUser) return;
+    if (getPendingSessions().length === 0) return;
+
+    let cancelled = false;
+    void flushPendingSessionsToCloud({
+      user: authUser,
+      profile: userProfile,
+      saveSession: saveCompletedGameSession,
+    }).then(({ syncedCount, latestProfile }) => {
+      if (cancelled) return;
+      setPendingCount(getPendingSessions().length);
+      if (syncedCount > 0 && latestProfile) {
+        setUserProfile(latestProfile);
+        setBestScore((prev) => {
+          const combined = Math.max(prev, latestProfile.bestScore);
+          saveBestScore(combined);
+          return combined;
+        });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, authUser, isOnline, userProfile]);
+
+  // Persist completed round locally first, then upload to Firestore or queue offline
   useEffect(() => {
     if (gameState.phase !== 'gameover') {
       sessionSavedRef.current = false;
       setSyncState('idle');
       return;
     }
-    if (!authReady || !authUser || sessionSavedRef.current) return;
+    if (sessionSavedRef.current) return;
 
     sessionSavedRef.current = true;
+    const offlineRecord = buildPendingSession({
+      uid: authUser?.uid ?? null,
+      studentName:
+        userProfile?.displayName ||
+        authUser?.displayName ||
+        authUser?.email?.split('@')[0] ||
+        'Murid',
+      score: gameState.score,
+      mistakes: gameState.mistakes,
+      bestStreak: gameState.bestStreak,
+      elapsedSeconds: gameState.elapsedSeconds,
+      foundCount: gameState.foundIds.length,
+    });
+    recordLocalSessionHistory(offlineRecord);
+
+    if (!isOnline || !authReady || !authUser) {
+      const nextQueue = enqueuePendingSession(offlineRecord);
+      setPendingCount(nextQueue.length);
+      setSyncState('offline');
+      return;
+    }
+
     let cancelled = false;
     setSyncState('saving');
 
@@ -177,8 +238,9 @@ export default function App() {
       })
       .catch(() => {
         if (!cancelled) {
-          sessionSavedRef.current = false;
-          setSyncState('error');
+          const nextQueue = enqueuePendingSession(offlineRecord);
+          setPendingCount(nextQueue.length);
+          setSyncState(!navigator.onLine ? 'offline' : 'error');
         }
       });
 
@@ -194,6 +256,7 @@ export default function App() {
     gameState.mistakes,
     gameState.phase,
     gameState.score,
+    isOnline,
     userProfile,
   ]);
 
@@ -400,6 +463,8 @@ export default function App() {
           authBusy={authBusy}
           authError={authError}
           profile={userProfile}
+          isOnline={isOnline}
+          pendingCount={pendingCount}
           onGoogleSignIn={() => void handleGoogleSignIn()}
           onSignOut={() => void handleSignOut()}
           onOpenRecords={() => setRecordsOpen(true)}
@@ -446,6 +511,7 @@ export default function App() {
           elapsedSeconds={gameState.elapsedSeconds}
           mistakes={gameState.mistakes}
           isSignedIn={Boolean(authUser)}
+          isOnline={isOnline}
           syncState={syncState}
           onGoogleSignIn={() => void handleGoogleSignIn()}
           onPlayAgain={startGame}
@@ -466,14 +532,19 @@ export default function App() {
       )}
 
       {adminOpen && isAdmin && authUser && (
-        <AdminDashboardModal
-          adminUid={authUser.uid}
-          adminName={userProfile?.displayName || authUser.displayName || 'Admin'}
-          adminEmail={authUser.email}
-          variant="workspace"
-          onSwitchToGame={() => setAdminOpen(false)}
-          onSignOut={() => void handleSignOut()}
-        />
+        <>
+          <div className="fixed bottom-4 left-4 z-50 pointer-events-none">
+            <OfflineIndicator pendingCount={pendingCount} />
+          </div>
+          <AdminDashboardModal
+            adminUid={authUser.uid}
+            adminName={userProfile?.displayName || authUser.displayName || 'Admin'}
+            adminEmail={authUser.email}
+            variant="workspace"
+            onSwitchToGame={() => setAdminOpen(false)}
+            onSignOut={() => void handleSignOut()}
+          />
+        </>
       )}
     </main>
   );

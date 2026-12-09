@@ -66,10 +66,47 @@ export function pickBestSpeechVoice<T extends VoiceLike>(voices: readonly T[]): 
   return defaultVoice ?? voices[0] ?? null;
 }
 
+export interface UtteranceConfig {
+  lang?: string;
+  voice: VoiceLike | null;
+}
+
+export function isAppleMobileDevice(userAgent = '', platform = '', maxTouchPoints = 0): boolean {
+  const ua = userAgent.toLowerCase();
+  return /iphone|ipad|ipod/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
+export function resolveUtteranceConfig<T extends VoiceLike>(
+  voices: readonly T[],
+  isIOS: boolean,
+  navigatorLang = 'en-US',
+): { voice: T | null; lang?: string } {
+  const bestVoice = pickBestSpeechVoice(voices);
+  if (bestVoice) {
+    return {
+      voice: bestVoice,
+      lang: bestVoice.lang.replace(/_/g, '-'),
+    };
+  }
+  if (isIOS) {
+    // On iOS Safari, forcing 'id-ID' when no Indonesian voice pack is downloaded causes silent failure.
+    // Using the device's default locale guarantees audible speech even before getVoices() finishes loading.
+    return {
+      voice: null,
+      lang: navigatorLang ? navigatorLang.replace(/_/g, '-') : undefined,
+    };
+  }
+  return {
+    voice: null,
+    lang: 'id-ID',
+  };
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private audioUnlocked = false;
+  private speechWarmedUp = false;
   private cachedVoices: SpeechSynthesisVoice[] = [];
   private activeUtterances = new Set<SpeechSynthesisUtterance>();
 
@@ -102,7 +139,7 @@ class SoundEngine {
   /**
    * Unlocks Web Audio & iOS AudioSession ('playback') synchronously inside a user gesture.
    * Note: Do NOT queue a dummy SpeechSynthesisUtterance here, because setting pending=true
-   * forces subsequent speech into cancel()+setTimeout which breaks iOS Safari gesture activation.
+   * can interfere with a synchronous real speak() inside the same Start button tap.
    */
   unlock() {
     if (typeof window === 'undefined') return;
@@ -150,6 +187,29 @@ class SoundEngine {
       } catch {
         // Ignore
       }
+    }
+  }
+
+  /**
+   * Warms up iOS speechSynthesis during silent navigation taps (e.g., tapping the ground
+   * to walk toward an animal) so deferred arrival voice-over inside requestAnimationFrame works.
+   */
+  warmUpSpeechFromSilentGesture() {
+    if (this.muted || this.speechWarmedUp || typeof window === 'undefined') return;
+    this.unlock();
+    if (!('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) {
+        this.speechWarmedUp = true;
+        return;
+      }
+      const primer = new SpeechSynthesisUtterance('');
+      primer.volume = 0;
+      synth.speak(primer);
+      this.speechWarmedUp = true;
+    } catch {
+      // Ignore speech primer errors
     }
   }
 
@@ -281,10 +341,15 @@ class SoundEngine {
     if (!('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
+      const isIOS = isAppleMobileDevice(
+        navigator.userAgent,
+        navigator.platform,
+        navigator.maxTouchPoints,
+      );
 
-      // Cancel only if actively speaking/pending, then immediately speak synchronously
-      // inside the active user gesture so iOS Safari never drops the utterance.
-      if (synth.speaking || synth.pending) {
+      // Avoid calling synth.cancel() immediately before speak() on iOS WebKit,
+      // because Safari asynchronously cancels the newly queued utterance in the same tick.
+      if (!isIOS && (synth.speaking || synth.pending)) {
         synth.cancel();
         this.activeUtterances.clear();
       }
@@ -300,22 +365,45 @@ class SoundEngine {
         this.cachedVoices = voices;
       }
 
-      const bestVoice = pickBestSpeechVoice(voices);
-      if (bestVoice) {
-        utterance.voice = bestVoice;
-        utterance.lang = bestVoice.lang.replace(/_/g, '-');
-      } else {
-        utterance.lang = 'id-ID';
+      const config = resolveUtteranceConfig(voices, isIOS, navigator.language);
+      if (config.voice) {
+        utterance.voice = config.voice;
+      }
+      if (config.lang) {
+        utterance.lang = config.lang;
       }
 
       this.activeUtterances.add(utterance);
-      utterance.onend = () => this.activeUtterances.delete(utterance);
-      utterance.onerror = () => this.activeUtterances.delete(utterance);
+      let retriedFallback = false;
+      utterance.onend = () => {
+        this.speechWarmedUp = true;
+        this.activeUtterances.delete(utterance);
+      };
+      utterance.onerror = () => {
+        this.activeUtterances.delete(utterance);
+        // Retry once with bare default utterance if locale-specific voice failed on iOS/mobile
+        if (!retriedFallback && (utterance.voice !== null || utterance.lang === 'id-ID')) {
+          retriedFallback = true;
+          try {
+            const fallback = new SpeechSynthesisUtterance(text);
+            fallback.rate = rate;
+            fallback.pitch = 1.05;
+            fallback.volume = 1;
+            this.activeUtterances.add(fallback);
+            fallback.onend = () => this.activeUtterances.delete(fallback);
+            fallback.onerror = () => this.activeUtterances.delete(fallback);
+            synth.speak(fallback);
+          } catch {
+            // Ignore fallback errors
+          }
+        }
+      };
 
       if (synth.paused) {
         synth.resume();
       }
       synth.speak(utterance);
+      this.speechWarmedUp = true;
     } catch {
       // Safe fallback when speech synthesis is unavailable
     }
