@@ -151,7 +151,7 @@ export function TitleOverlay({
         {authError && (
           <div
             role="alert"
-            className="pointer-events-auto rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3 py-1.5 text-xs font-medium shadow-md"
+            className="pointer-events-auto rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3 py-1.5 text-xs font-medium shadow-md max-w-sm text-right"
           >
             {authError}
           </div>

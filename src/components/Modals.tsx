@@ -73,6 +73,8 @@ interface VictoryModalProps {
   isSignedIn: boolean;
   isOnline: boolean;
   syncState: 'idle' | 'saving' | 'saved' | 'offline' | 'error';
+  authBusy?: boolean;
+  authError?: string | null;
   onGoogleSignIn: () => void;
   onPlayAgain: () => void;
   onOpenStudy: () => void;
@@ -86,6 +88,8 @@ export function VictoryModal({
   isSignedIn,
   isOnline,
   syncState,
+  authBusy = false,
+  authError = null,
   onGoogleSignIn,
   onPlayAgain,
   onOpenStudy,
@@ -171,13 +175,24 @@ export function VictoryModal({
               Skor disimpan secara tempatan pada peranti ini (Mod Luar Talian).
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={onGoogleSignIn}
-              className="w-full rounded-xl px-3 py-2 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] font-semibold cursor-pointer"
-            >
-              Log Masuk Google untuk Simpan Skor ke Firebase
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onGoogleSignIn}
+                className="w-full rounded-xl px-3 py-2 bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {authBusy ? 'Sedang log masuk...' : 'Log Masuk Google untuk Simpan Skor ke Firebase'}
+              </button>
+              {authError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3 py-1.5 text-xs font-medium"
+                >
+                  {authError}
+                </div>
+              )}
+            </div>
           )}
         </div>
 

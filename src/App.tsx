@@ -1,4 +1,11 @@
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { GameCanvas } from './components/GameCanvas';
@@ -18,6 +25,14 @@ import {
 } from './game/gameLogic';
 import type { WorldController } from './game/threeWorld';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import {
+  buildFallbackProfileFromUser,
+  canFallbackToRedirect,
+  formatGoogleAuthError,
+  isInIframe,
+  isStandalonePWA,
+  shouldPreferRedirectAuth,
+} from './services/authHelpers';
 import {
   saveCompletedGameSession,
   syncSignedInUserProfile,
@@ -90,12 +105,38 @@ export default function App() {
   const nearbyAnimal = nearbyId ? ANIMAL_BY_ID[nearbyId] : null;
   const nearbyAlreadyFound = nearbyId ? gameState.foundIds.includes(nearbyId) : false;
 
+  // Complete any pending redirect sign-in (e.g., fallback when popups are blocked)
+  useEffect(() => {
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          setAuthError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        const code = typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : '';
+        const msg = formatGoogleAuthError(code, window.location.hostname);
+        if (msg) setAuthError(msg);
+      });
+  }, []);
+
   // Subscribe to Firebase Auth state changes
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setAuthUser(nextUser);
-      setAuthError(null);
       if (nextUser) {
+        setAuthError(null);
+        const fallbackProfile = buildFallbackProfileFromUser(nextUser, readBestScore());
+        setUserProfile((prev) => (prev && prev.uid === nextUser.uid ? prev : fallbackProfile));
+        setAuthReady(true);
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          if (fallbackProfile.role === 'admin' && !autostart) {
+            setAdminOpen(true);
+          }
+          return;
+        }
+
         try {
           const synced = await syncSignedInUserProfile(nextUser);
           setUserProfile(synced);
@@ -110,31 +151,63 @@ export default function App() {
           } else {
             setAdminOpen(false);
           }
-        } catch (err) {
-          setAuthError(
-            err instanceof Error ? 'Gagal menyegerak profil Firebase.' : 'Ralat profil.',
-          );
+        } catch {
+          // Keep the authenticated fallback profile active instead of trapping the user as signed-out
+          if (fallbackProfile.role === 'admin' && !autostart) {
+            setAdminOpen(true);
+          }
         }
       } else {
         setUserProfile(null);
         setAdminOpen(false);
         setRecordsOpen(false);
+        setAuthReady(true);
       }
-      setAuthReady(true);
     });
     return () => unsubscribe();
   }, [autostart]);
 
   const handleGoogleSignIn = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setAuthError('Tiada sambungan internet untuk log masuk Google.');
+      return;
+    }
+
     setAuthBusy(true);
     setAuthError(null);
+    const inIframe = isInIframe();
+    const preferRedirect = shouldPreferRedirectAuth({
+      isStandalone: isStandalonePWA(),
+      inIframe,
+    });
+
     try {
-      await signInWithPopup(auth, googleProvider);
+      if (preferRedirect) {
+        await signInWithRedirect(auth, googleProvider);
+      } else {
+        const credential = await signInWithPopup(auth, googleProvider);
+        if (credential.user) {
+          setAuthUser(credential.user);
+        }
+      }
     } catch (err) {
       const code = typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : '';
-      if (code !== 'auth/popup-closed-by-user') {
-        setAuthError('Log masuk Google gagal. Sila cuba lagi.');
+      if (canFallbackToRedirect(code, inIframe)) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectCode =
+            typeof redirectErr === 'object' && redirectErr !== null && 'code' in redirectErr
+              ? String(redirectErr.code)
+              : '';
+          const msg = formatGoogleAuthError(redirectCode, window.location.hostname);
+          if (msg) setAuthError(msg);
+          return;
+        }
       }
+      const msg = formatGoogleAuthError(code, window.location.hostname);
+      if (msg) setAuthError(msg);
     } finally {
       setAuthBusy(false);
     }
@@ -513,6 +586,8 @@ export default function App() {
           isSignedIn={Boolean(authUser)}
           isOnline={isOnline}
           syncState={syncState}
+          authBusy={authBusy}
+          authError={authError}
           onGoogleSignIn={() => void handleGoogleSignIn()}
           onPlayAgain={startGame}
           onOpenStudy={() => setStudyOpen(true)}
