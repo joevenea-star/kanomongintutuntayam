@@ -68,17 +68,14 @@ export function TitleOverlay({
           <PWAInstallButton />
         </div>
 
-        <div className="flex flex-col items-end gap-2 ml-auto">
-          <div
-            data-testid="account-bar"
-            className="pointer-events-auto bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-2xl px-3.5 py-2 shadow-lg flex flex-wrap items-center gap-2.5 max-w-full"
-          >
-          {!authReady ? (
-            <span className="text-xs font-medium text-[#4B5563]">Menyemak akaun...</span>
-          ) : isSignedIn && profile ? (
-            <>
+        {isSignedIn && (
+          <div className="flex flex-col items-end gap-2 ml-auto">
+            <div
+              data-testid="account-bar"
+              className="pointer-events-auto bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-2xl px-3.5 py-2 shadow-lg flex flex-wrap items-center gap-2.5 max-w-full"
+            >
               <div className="flex items-center gap-2 min-w-0">
-                {profile.photoURL ? (
+                {profile?.photoURL ? (
                   <img
                     src={profile.photoURL}
                     alt={profile.displayName}
@@ -87,20 +84,20 @@ export function TitleOverlay({
                   />
                 ) : (
                   <div className="w-8 h-8 rounded-full bg-[#DCFCE7] border border-[#16A34A] text-[#15803D] font-display font-bold text-sm flex items-center justify-center shrink-0">
-                    {profile.displayName.charAt(0).toUpperCase()}
+                    {(profile?.displayName || 'M').charAt(0).toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0 leading-tight">
                   <div className="text-sm font-bold text-[#1C2B1E] truncate max-w-[140px] sm:max-w-[200px]">
-                    {profile.displayName}
+                    {profile?.displayName || 'Murid'}
                   </div>
                   <div className="text-[11px] font-semibold text-[#6B7280] tabular-nums">
-                    {isAdmin ? 'Paparan Admin (Pratonton)' : 'Paparan Murid'} · Terbaik {profile.bestScore}
+                    {isAdmin ? 'Paparan Admin (Pratonton)' : 'Paparan Murid'} · Terbaik {profile?.bestScore ?? 0}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {isAdmin && (
                   <button
                     type="button"
@@ -125,38 +122,28 @@ export function TitleOverlay({
 
                 <button
                   type="button"
+                  data-testid="user-signout-btn"
                   onClick={onSignOut}
                   disabled={authBusy}
                   aria-label="Log keluar akaun Google"
-                  className="w-8 h-8 rounded-xl bg-[#F3F4F6] hover:bg-[#FEE2E2] text-[#4B5563] hover:text-[#DC2626] flex items-center justify-center cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Log Keluar</span>
                 </button>
               </div>
-            </>
-          ) : (
-            <button
-              type="button"
-              data-testid="google-signin-btn"
-              onClick={onGoogleSignIn}
-              disabled={authBusy}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F9FAFB] border border-[#D1D5DB] text-[#1F2937] text-xs sm:text-sm font-semibold shadow-sm cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              <GoogleIcon />
-              <span>{authBusy ? 'Sedang log masuk...' : 'Log Masuk Google'}</span>
-            </button>
-          )}
-        </div>
+            </div>
 
-        {authError && (
-          <div
-            role="alert"
-            className="pointer-events-auto rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3 py-1.5 text-xs font-medium shadow-md max-w-sm text-right"
-          >
-            {authError}
+            {authError && (
+              <div
+                role="alert"
+                className="pointer-events-auto rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3 py-1.5 text-xs font-medium shadow-md max-w-sm text-right"
+              >
+                {authError}
+              </div>
+            )}
           </div>
         )}
-        </div>
       </div>
 
       {/* Primary Title Card anchored cleanly on left/center-left leaving 3D vista open */}
@@ -197,15 +184,34 @@ export function TitleOverlay({
         </p>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            data-start="true"
-            onClick={onStart}
-            className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] active:translate-y-0.5 text-white font-display text-lg font-bold shadow-md transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
-          >
-            <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-            <span>Timpuun Mamain</span>
-          </button>
+          {isSignedIn && authReady ? (
+            <button
+              type="button"
+              data-start="true"
+              onClick={onStart}
+              className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] active:translate-y-0.5 text-white font-display text-lg font-bold shadow-md transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
+            >
+              <Play className="w-5 h-5 fill-current" aria-hidden="true" />
+              <span>Timpuun Mamain</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="title-card-google-signin-btn"
+              onClick={onGoogleSignIn}
+              disabled={authBusy || !authReady}
+              className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white hover:bg-[#F0FDF4] active:translate-y-0.5 border-2 border-[#16A34A] text-[#14532D] font-display text-base sm:text-lg font-bold shadow-md transition-transform cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
+            >
+              <GoogleIcon />
+              <span>
+                {!authReady
+                  ? 'Menyemak akaun...'
+                  : authBusy
+                    ? 'Sedang log masuk...'
+                    : 'Log Masuk Google untuk Bermain'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -217,15 +223,26 @@ export function TitleOverlay({
           </button>
         </div>
 
+        {!isSignedIn && authError && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3.5 py-2 text-xs font-medium"
+          >
+            {authError}
+          </div>
+        )}
+
         {!isOnline ? (
           <p className="mt-4 text-xs text-[#92400E] font-medium">
-            Mod Luar Talian aktif — teruskan bermain tanpa internet; skor disimpan di peranti dan akan disegerak apabila dalam talian.
+            {isSignedIn
+              ? 'Mod Luar Talian aktif — teruskan bermain tanpa internet; skor disimpan di peranti dan akan disegerak apabila dalam talian.'
+              : 'Sambungan internet diperlukan untuk log masuk akaun Google buat kali pertama sebelum boleh mula bermain.'}
           </p>
         ) : (
           !isSignedIn &&
           authReady && (
-            <p className="mt-4 text-xs text-[#4B5563]">
-              Murid &amp; Admin: tekan <span className="font-semibold text-[#1C2B1E]">Log Masuk Google</span> di atas untuk simpan markah ke Firebase (boleh juga main luar talian).
+            <p className="mt-4 text-xs font-medium text-[#92400E]">
+              Murid perlu log masuk dengan akaun <span className="font-bold text-[#1C2B1E]">Google</span> terlebih dahulu sebelum boleh mula bermain.
             </p>
           )
         )}
@@ -234,7 +251,9 @@ export function TitleOverlay({
       {/* Flat borderless control hint in bottom safe margin */}
       <div className="text-center">
         <p className="inline-block px-4 py-1.5 rounded-lg bg-[#1C2B1E]/80 text-white text-xs sm:text-sm font-medium">
-          WASD / Panah · Gerak · Klik Tayam · Space Pilih · Enter Mula · Esc Jeda
+          {isSignedIn
+            ? 'WASD / Panah · Gerak · Klik Tayam · Space Pilih · Enter Mula · Esc Jeda'
+            : 'Log masuk akaun Google dahulu untuk mula · Kaad Boros tersedia untuk ulang kaji'}
         </p>
       </div>
     </div>

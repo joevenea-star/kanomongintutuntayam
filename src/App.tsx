@@ -28,6 +28,7 @@ import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   buildFallbackProfileFromUser,
   canFallbackToRedirect,
+  canStartGame,
   formatGoogleAuthError,
   isInIframe,
   isStandalonePWA,
@@ -161,6 +162,10 @@ export default function App() {
         setUserProfile(null);
         setAdminOpen(false);
         setRecordsOpen(false);
+        if (!autostart && gameStateRef.current.phase !== 'title') {
+          worldRef.current?.resetWorld();
+          setGameState(createInitialGameState('title'));
+        }
         setAuthReady(true);
       }
     });
@@ -220,6 +225,8 @@ export default function App() {
       await signOut(auth);
       setAdminOpen(false);
       setRecordsOpen(false);
+      worldRef.current?.resetWorld();
+      setGameState(createInitialGameState('title'));
     } catch {
       setAuthError('Log keluar gagal.');
     } finally {
@@ -362,6 +369,10 @@ export default function App() {
   }, []);
 
   const startGame = useCallback(() => {
+    if (!canStartGame({ authReady, isSignedIn: Boolean(authUser) })) {
+      setAuthError('Sila log masuk akaun Google terlebih dahulu sebelum mula bermain.');
+      return;
+    }
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -382,7 +393,7 @@ export default function App() {
     if (firstTarget) {
       soundEngine.speakTargetPrompt(firstTarget);
     }
-  }, []);
+  }, [authReady, authUser]);
 
   const handleSelectAnimal = useCallback(
     (selectedId: AnimalId) => {
@@ -567,6 +578,9 @@ export default function App() {
 
       {gameState.phase === 'paused' && !anyModalOpen && (
         <PauseModal
+          isSignedIn={Boolean(authUser)}
+          authBusy={authBusy}
+          onSignOut={() => void handleSignOut()}
           onResume={() => setGameState((prev) => ({ ...prev, phase: 'playing' }))}
           onRestart={startGame}
           onOpenStudy={() => setStudyOpen(true)}
@@ -589,6 +603,11 @@ export default function App() {
           authBusy={authBusy}
           authError={authError}
           onGoogleSignIn={() => void handleGoogleSignIn()}
+          onSignOut={() => void handleSignOut()}
+          onBackToTitle={() => {
+            worldRef.current?.resetWorld();
+            setGameState(createInitialGameState('title'));
+          }}
           onPlayAgain={startGame}
           onOpenStudy={() => setStudyOpen(true)}
         />
@@ -602,6 +621,8 @@ export default function App() {
         <StudentRecordsModal
           uid={authUser.uid}
           profile={userProfile}
+          authBusy={authBusy}
+          onSignOut={() => void handleSignOut()}
           onClose={() => setRecordsOpen(false)}
         />
       )}

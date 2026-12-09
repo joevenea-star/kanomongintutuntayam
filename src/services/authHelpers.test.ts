@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildFallbackProfileFromUser,
   canFallbackToRedirect,
+  canStartGame,
   formatGoogleAuthError,
   shouldPreferRedirectAuth,
 } from './authHelpers';
@@ -64,4 +65,11 @@ test('buildFallbackProfileFromUser preserves admin role and local best score whe
   assert.equal(studentProfile.role, 'murid');
   assert.equal(studentProfile.displayName, 'murid');
   assert.equal(studentProfile.photoURL, '');
+});
+
+test('canStartGame blocks gameplay until auth is ready and user is signed in with Google', () => {
+  assert.equal(canStartGame({ authReady: false, isSignedIn: false }), false);
+  assert.equal(canStartGame({ authReady: false, isSignedIn: true }), false);
+  assert.equal(canStartGame({ authReady: true, isSignedIn: false }), false);
+  assert.equal(canStartGame({ authReady: true, isSignedIn: true }), true);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, X } from 'lucide-react';
+import { Award, LogOut, X } from 'lucide-react';
 import {
   loadMyGameSessions,
   type GameSessionRecord,
@@ -10,6 +10,8 @@ import { getLocalSessionHistory, getPendingSessions } from '../services/offlineQ
 interface StudentRecordsModalProps {
   uid: string;
   profile: StudentProfileRecord | null;
+  authBusy?: boolean;
+  onSignOut?: () => void;
   onClose: () => void;
 }
 
@@ -19,7 +21,13 @@ function formatDuration(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-export function StudentRecordsModal({ uid, profile, onClose }: StudentRecordsModalProps) {
+export function StudentRecordsModal({
+  uid,
+  profile,
+  authBusy = false,
+  onSignOut,
+  onClose,
+}: StudentRecordsModalProps) {
   const [sessions, setSessions] = useState<GameSessionRecord[]>([]);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -114,14 +122,27 @@ export function StudentRecordsModal({ uid, profile, onClose }: StudentRecordsMod
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup rekod saya"
-            className="w-10 h-10 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#1F2937] flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-5 h-5" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                disabled={authBusy}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Log Keluar</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup rekod saya"
+              className="w-10 h-10 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#1F2937] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-4 sm:p-6">

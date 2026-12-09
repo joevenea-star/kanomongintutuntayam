@@ -1,15 +1,26 @@
-import { BookOpen, Home, Play, RotateCcw, Star, Volume2, X } from 'lucide-react';
+import { BookOpen, Home, LogOut, Play, RotateCcw, Star, Volume2, X } from 'lucide-react';
 import { ANIMALS, type AnimalDef } from '../game/animalsData';
 import { calculateStarRating } from '../game/gameLogic';
 
 interface PauseModalProps {
+  isSignedIn?: boolean;
+  authBusy?: boolean;
+  onSignOut?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onOpenStudy: () => void;
   onBackToTitle: () => void;
 }
 
-export function PauseModal({ onResume, onRestart, onOpenStudy, onBackToTitle }: PauseModalProps) {
+export function PauseModal({
+  isSignedIn = false,
+  authBusy = false,
+  onSignOut,
+  onResume,
+  onRestart,
+  onOpenStudy,
+  onBackToTitle,
+}: PauseModalProps) {
   return (
     <div
       role="dialog"
@@ -59,6 +70,18 @@ export function PauseModal({ onResume, onRestart, onOpenStudy, onBackToTitle }: 
             <Home className="w-4 h-4" aria-hidden="true" />
             <span>Main Menu</span>
           </button>
+
+          {isSignedIn && onSignOut && (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignOut}
+              className="inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-sm font-bold cursor-pointer disabled:opacity-50"
+            >
+              <LogOut className="w-4 h-4" aria-hidden="true" />
+              <span>Log Keluar</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -76,6 +99,8 @@ interface VictoryModalProps {
   authBusy?: boolean;
   authError?: string | null;
   onGoogleSignIn: () => void;
+  onSignOut?: () => void;
+  onBackToTitle?: () => void;
   onPlayAgain: () => void;
   onOpenStudy: () => void;
 }
@@ -91,6 +116,8 @@ export function VictoryModal({
   authBusy = false,
   authError = null,
   onGoogleSignIn,
+  onSignOut,
+  onBackToTitle,
   onPlayAgain,
   onOpenStudy,
 }: VictoryModalProps) {
@@ -216,6 +243,32 @@ export function VictoryModal({
             <span>Kaad Boros</span>
           </button>
         </div>
+
+        {(onBackToTitle || (isSignedIn && onSignOut)) && (
+          <div className="mt-4 pt-3 border-t border-[#E5E7EB] flex items-center justify-center gap-3">
+            {onBackToTitle && (
+              <button
+                type="button"
+                onClick={onBackToTitle}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] text-xs font-semibold cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Menu Utama</span>
+              </button>
+            )}
+            {isSignedIn && onSignOut && (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Log Keluar</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

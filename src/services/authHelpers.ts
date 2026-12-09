@@ -64,6 +64,10 @@ export function formatGoogleAuthError(code: string, hostname?: string): string |
   }
 }
 
+export function canStartGame(opts: { authReady: boolean; isSignedIn: boolean }): boolean {
+  return opts.authReady && opts.isSignedIn;
+}
+
 export function buildFallbackProfileFromUser(
   user: Pick<User, 'uid' | 'displayName' | 'email' | 'emailVerified' | 'photoURL'>,
   localBestScore = 0,
