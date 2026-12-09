@@ -266,7 +266,7 @@ export function GameHud({
                   <span>{nearbyAnimal.kadazan} · {nearbyAnimal.english}</span>
                 </>
               ) : (
-                <span>Pilih Tayam Ini!</span>
+                <span>Pilio&apos; tayam diti</span>
               )}
             </button>
           )}
