@@ -43,5 +43,11 @@ test('pickIndonesianVoice prefers id-ID and id* voices over other locales', () =
   ];
   assert.equal(pickIndonesianVoice(prefixOnly)?.lang, 'id');
 
+  const iosUnderscore = [
+    { lang: 'en_US', name: 'Samantha' },
+    { lang: 'id_ID', name: 'Damayanti' },
+  ];
+  assert.equal(pickIndonesianVoice(iosUnderscore)?.lang, 'id_ID');
+
   assert.equal(pickIndonesianVoice([{ lang: 'en-US', name: 'English' }]), null);
 });

@@ -40,9 +40,10 @@ export interface VoiceLike {
 }
 
 export function pickIndonesianVoice<T extends VoiceLike>(voices: readonly T[]): T | null {
-  const exact = voices.find((v) => v.lang.toLowerCase() === 'id-id');
+  const norm = (lang: string) => lang.toLowerCase().replace(/_/g, '-');
+  const exact = voices.find((v) => norm(v.lang) === 'id-id');
   if (exact) return exact;
-  const prefix = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+  const prefix = voices.find((v) => norm(v.lang).startsWith('id'));
   if (prefix) return prefix;
   const byName = voices.find((v) => (v.name ?? '').toLowerCase().includes('indonesia'));
   return byName ?? null;
@@ -51,12 +52,111 @@ export function pickIndonesianVoice<T extends VoiceLike>(voices: readonly T[]): 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private audioUnlocked = false;
+  private speechUnlocked = false;
+  private cachedVoices: SpeechSynthesisVoice[] = [];
+  private activeUtterances = new Set<SpeechSynthesisUtterance>();
+  private speechSeq = 0;
+  private cancelTimer: number | null = null;
+
+  constructor() {
+    if (typeof window === 'undefined') return;
+
+    // Bind global first-touch/click unlockers for iOS Safari / iPhone
+    const onFirstGesture = () => {
+      this.unlock();
+      window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('click', onFirstGesture, true);
+    };
+    window.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('click', onFirstGesture, { capture: true, passive: true });
+
+    if ('speechSynthesis' in window) {
+      try {
+        this.cachedVoices = window.speechSynthesis.getVoices();
+        window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+          this.cachedVoices = window.speechSynthesis.getVoices();
+        });
+      } catch {
+        // Ignore restricted speechSynthesis implementations
+      }
+    }
+  }
+
+  /**
+   * Synchronously unlocks Web Audio, iOS AudioSession ('playback'), and Web Speech API
+   * inside a direct user gesture so iPhone / Safari does not silence game sound or voice-over.
+   */
+  unlock() {
+    if (typeof window === 'undefined') return;
+
+    // iOS 16.4+ Safari: route audio via playback session so physical Ring/Silent switch does not mute game audio
+    try {
+      const navWithSession = navigator as Navigator & { audioSession?: { type: string } };
+      if (navWithSession.audioSession && navWithSession.audioSession.type !== 'playback') {
+        navWithSession.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore if audioSession is unsupported
+    }
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      if (!this.ctx) {
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.audioUnlocked) {
+        try {
+          const buffer = this.ctx.createBuffer(1, 1, 22050);
+          const source = this.ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(this.ctx.destination);
+          source.start(0);
+          this.audioUnlocked = true;
+        } catch {
+          // Ignore unlock failure
+        }
+      }
+    }
+
+    if (!this.speechUnlocked && 'speechSynthesis' in window) {
+      try {
+        const synth = window.speechSynthesis;
+        this.cachedVoices = synth.getVoices();
+        if (!synth.speaking && !synth.pending) {
+          const primer = new SpeechSynthesisUtterance(' ');
+          primer.lang = 'id-ID';
+          primer.volume = 0;
+          this.activeUtterances.add(primer);
+          primer.onend = () => this.activeUtterances.delete(primer);
+          primer.onerror = () => this.activeUtterances.delete(primer);
+          synth.speak(primer);
+        }
+        this.speechUnlocked = true;
+      } catch {
+        // Ignore speech primer error
+      }
+    }
+  }
 
   setMuted(muted: boolean) {
     this.muted = muted;
     if (muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      this.speechSeq++;
+      if (this.cancelTimer !== null) {
+        window.clearTimeout(this.cancelTimer);
+        this.cancelTimer = null;
+      }
       try {
         window.speechSynthesis.cancel();
+        this.activeUtterances.clear();
       } catch {
         // Ignore speech synthesis errors in restricted environments
       }
@@ -76,7 +176,7 @@ class SoundEngine {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -178,17 +278,50 @@ class SoundEngine {
     if (this.muted || typeof window === 'undefined') return;
     if (!('speechSynthesis' in window)) return;
     try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'id-ID';
-      utterance.rate = rate;
-      utterance.pitch = 1.05;
-      const voices = window.speechSynthesis.getVoices();
-      const idVoice = pickIndonesianVoice(voices);
-      if (idVoice) {
-        utterance.voice = idVoice;
+      const synth = window.speechSynthesis;
+      const currentSeq = ++this.speechSeq;
+      if (this.cancelTimer !== null) {
+        window.clearTimeout(this.cancelTimer);
+        this.cancelTimer = null;
       }
-      window.speechSynthesis.speak(utterance);
+
+      const dispatchSpeak = () => {
+        if (this.muted || currentSeq !== this.speechSeq) return;
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'id-ID';
+        utterance.rate = rate;
+        utterance.pitch = 1.05;
+        utterance.volume = 1;
+
+        const liveVoices = synth.getVoices();
+        const voices = liveVoices.length > 0 ? liveVoices : this.cachedVoices;
+        const idVoice = pickIndonesianVoice(voices);
+        if (idVoice) {
+          utterance.voice = idVoice;
+        }
+
+        // Retain reference until speech ends so iOS Safari GC does not drop utterance mid-play
+        this.activeUtterances.add(utterance);
+        utterance.onend = () => this.activeUtterances.delete(utterance);
+        utterance.onerror = () => this.activeUtterances.delete(utterance);
+
+        if (synth.paused) {
+          synth.resume();
+        }
+        synth.speak(utterance);
+      };
+
+      // Avoid synchronous cancel()+speak() race in iOS WebKit: only cancel when busy
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+        this.activeUtterances.clear();
+        this.cancelTimer = window.setTimeout(() => {
+          this.cancelTimer = null;
+          dispatchSpeak();
+        }, 60);
+      } else {
+        dispatchSpeak();
+      }
     } catch {
       // Safe fallback when speech synthesis is unavailable
     }
@@ -196,12 +329,14 @@ class SoundEngine {
 
   speakKadazandusun(animal: AnimalDef) {
     if (this.muted || typeof window === 'undefined') return;
+    this.unlock();
     this.playAnimalChirp(animal.id);
     this.speakIndonesian(getSpokenWord(animal.kadazan), 0.85);
   }
 
   speakTargetPrompt(animal: AnimalDef) {
     if (this.muted || typeof window === 'undefined') return;
+    this.unlock();
     this.playAnimalChirp(animal.id);
     this.speakIndonesian(formatPromptVoice(animal), 0.86);
   }

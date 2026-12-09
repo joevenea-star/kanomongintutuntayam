@@ -240,10 +240,11 @@ export default function App() {
     setGameState(next);
     document.body.dataset.state = 'playing';
     worldRef.current?.resetWorld();
+    soundEngine.unlock();
     soundEngine.playClick();
     const firstTarget = getTargetAnimal(next);
     if (firstTarget) {
-      window.setTimeout(() => soundEngine.speakTargetPrompt(firstTarget), 240);
+      soundEngine.speakTargetPrompt(firstTarget);
     }
   }, []);
 
@@ -251,6 +252,7 @@ export default function App() {
     (selectedId: AnimalId) => {
       const current = gameStateRef.current;
       if (current.phase !== 'playing') return;
+      soundEngine.unlock();
 
       const outcome = evaluateAnimalSelection(current, selectedId);
       if (outcome.alreadyFound) {
@@ -307,6 +309,7 @@ export default function App() {
     setMuted((prev) => {
       const next = !prev;
       soundEngine.setMuted(next);
+      if (!next) soundEngine.unlock();
       return next;
     });
   }, []);
