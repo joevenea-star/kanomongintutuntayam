@@ -1,0 +1,482 @@
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminDashboardModal } from './components/AdminDashboardModal';
+import { GameCanvas } from './components/GameCanvas';
+import { GameHud } from './components/GameHud';
+import { PauseModal, StudyModal, VictoryModal } from './components/Modals';
+import { StudentRecordsModal } from './components/StudentRecordsModal';
+import { TitleOverlay } from './components/TitleOverlay';
+import { auth, googleProvider } from './firebase';
+import { ANIMAL_BY_ID, type AnimalDef, type AnimalId } from './game/animalsData';
+import { soundEngine } from './game/audio';
+import {
+  createInitialGameState,
+  evaluateAnimalSelection,
+  getTargetAnimal,
+  type GameProgressState,
+} from './game/gameLogic';
+import type { WorldController } from './game/threeWorld';
+import {
+  saveCompletedGameSession,
+  syncSignedInUserProfile,
+  type StudentProfileRecord,
+} from './services/gameRecords';
+
+const BEST_SCORE_STORAGE_KEY = 'kadazan_tayam_best_score_v1';
+
+function readBestScore(): number {
+  try {
+    const raw = window.localStorage.getItem(BEST_SCORE_STORAGE_KEY);
+    return raw ? Math.max(0, Number(raw) || 0) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestScore(score: number) {
+  try {
+    window.localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(Math.round(score)));
+  } catch {
+    // Ignore storage quota restrictions
+  }
+}
+
+export default function App() {
+  const autostart = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  }, []);
+
+  const [gameState, setGameState] = useState<GameProgressState>(() =>
+    createInitialGameState(autostart ? 'playing' : 'title'),
+  );
+  const [bestScore, setBestScore] = useState<number>(() => readBestScore());
+  const [nearbyId, setNearbyId] = useState<AnimalId | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [studyOpen, setStudyOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
+    null,
+  );
+
+  // Firebase Auth & Profile state (Auth Readiness Gate)
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<StudentProfileRecord | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const sessionSavedRef = useRef(false);
+
+  const worldRef = useRef<WorldController | null>(null);
+  const gameStateRef = useRef(gameState);
+  gameStateRef.current = gameState;
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  const isAdmin = userProfile?.role === 'admin';
+  const targetAnimal = getTargetAnimal(gameState);
+  const nearbyAnimal = nearbyId ? ANIMAL_BY_ID[nearbyId] : null;
+  const nearbyAlreadyFound = nearbyId ? gameState.foundIds.includes(nearbyId) : false;
+
+  // Subscribe to Firebase Auth state changes
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setAuthUser(nextUser);
+      setAuthError(null);
+      if (nextUser) {
+        try {
+          const synced = await syncSignedInUserProfile(nextUser);
+          setUserProfile(synced);
+          setBestScore((prev) => {
+            const combined = Math.max(prev, synced.bestScore);
+            saveBestScore(combined);
+            return combined;
+          });
+          // Automatically land Admin users on Paparan Admin so Student View vs Admin View are distinct
+          if (synced.role === 'admin' && !autostart) {
+            setAdminOpen(true);
+          } else {
+            setAdminOpen(false);
+          }
+        } catch (err) {
+          setAuthError(
+            err instanceof Error ? 'Gagal menyegerak profil Firebase.' : 'Ralat profil.',
+          );
+        }
+      } else {
+        setUserProfile(null);
+        setAdminOpen(false);
+        setRecordsOpen(false);
+      }
+      setAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, [autostart]);
+
+  const handleGoogleSignIn = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : '';
+      if (code !== 'auth/popup-closed-by-user') {
+        setAuthError('Log masuk Google gagal. Sila cuba lagi.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signOut(auth);
+      setAdminOpen(false);
+      setRecordsOpen(false);
+    } catch {
+      setAuthError('Log keluar gagal.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  // Automatically persist completed round to Firestore once when entering gameover while signed in
+  useEffect(() => {
+    if (gameState.phase !== 'gameover') {
+      sessionSavedRef.current = false;
+      setSyncState('idle');
+      return;
+    }
+    if (!authReady || !authUser || sessionSavedRef.current) return;
+
+    sessionSavedRef.current = true;
+    let cancelled = false;
+    setSyncState('saving');
+
+    void saveCompletedGameSession({
+      user: authUser,
+      profile: userProfile,
+      score: gameState.score,
+      mistakes: gameState.mistakes,
+      bestStreak: gameState.bestStreak,
+      elapsedSeconds: gameState.elapsedSeconds,
+      foundCount: gameState.foundIds.length,
+    })
+      .then(({ updatedProfile }) => {
+        if (cancelled) return;
+        setUserProfile(updatedProfile);
+        setBestScore((prev) => {
+          const combined = Math.max(prev, updatedProfile.bestScore);
+          saveBestScore(combined);
+          return combined;
+        });
+        setSyncState('saved');
+      })
+      .catch(() => {
+        if (!cancelled) {
+          sessionSavedRef.current = false;
+          setSyncState('error');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    authUser,
+    gameState.bestStreak,
+    gameState.elapsedSeconds,
+    gameState.foundIds.length,
+    gameState.mistakes,
+    gameState.phase,
+    gameState.score,
+    userProfile,
+  ]);
+
+  // Sync body dataset state for testability and shell coherence
+  useEffect(() => {
+    document.body.dataset.state = adminOpen ? 'admin' : gameState.phase;
+    document.body.dataset.role = isAdmin ? 'admin' : authUser ? 'murid' : 'guest';
+  }, [adminOpen, authUser, gameState.phase, isAdmin]);
+
+  // Track play duration in 1Hz ticks while playing
+  useEffect(() => {
+    if (gameState.phase !== 'playing' || studyOpen || recordsOpen || adminOpen) return;
+    const interval = window.setInterval(() => {
+      setGameState((prev) =>
+        prev.phase === 'playing' ? { ...prev, elapsedSeconds: prev.elapsedSeconds + 1 } : prev,
+      );
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [adminOpen, gameState.phase, recordsOpen, studyOpen]);
+
+  const showTransientFeedback = useCallback((type: 'success' | 'error', message: string) => {
+    setFeedback({ type, message });
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  const startGame = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setStudyOpen(false);
+    setRecordsOpen(false);
+    setAdminOpen(false);
+    setFeedback(null);
+    setNearbyId(null);
+    sessionSavedRef.current = false;
+    setSyncState('idle');
+    const next = createInitialGameState('playing');
+    setGameState(next);
+    document.body.dataset.state = 'playing';
+    worldRef.current?.resetWorld();
+    soundEngine.playClick();
+    const firstTarget = getTargetAnimal(next);
+    if (firstTarget) {
+      window.setTimeout(() => soundEngine.speakTargetPrompt(firstTarget), 240);
+    }
+  }, []);
+
+  const handleSelectAnimal = useCallback(
+    (selectedId: AnimalId) => {
+      const current = gameStateRef.current;
+      if (current.phase !== 'playing') return;
+
+      const outcome = evaluateAnimalSelection(current, selectedId);
+      if (outcome.alreadyFound) {
+        soundEngine.speakKadazandusun(outcome.clickedAnimal);
+        showTransientFeedback(
+          'success',
+          `${outcome.clickedAnimal.kadazan} (${outcome.clickedAnimal.english}) · Noumbalan no!`,
+        );
+        return;
+      }
+
+      if (outcome.correct) {
+        soundEngine.playCorrect();
+        worldRef.current?.markAnimalFound(selectedId);
+        worldRef.current?.triggerCelebration(selectedId);
+        setGameState(outcome.nextState);
+
+        if (outcome.nextState.score > bestScore) {
+          setBestScore(outcome.nextState.score);
+          saveBestScore(outcome.nextState.score);
+        }
+
+        if (outcome.nextState.phase === 'gameover') {
+          window.setTimeout(() => {
+            soundEngine.playVictory();
+            soundEngine.speakVictory();
+          }, 320);
+        } else {
+          showTransientFeedback(
+            'success',
+            `Otopot! +${outcome.pointsAwarded} · ${outcome.clickedAnimal.kadazan} (${outcome.clickedAnimal.english})`,
+          );
+          const nextTarget = getTargetAnimal(outcome.nextState);
+          window.setTimeout(() => soundEngine.speakCorrect(outcome.clickedAnimal, nextTarget), 450);
+        }
+      } else {
+        soundEngine.playWrong();
+        worldRef.current?.triggerWrongShake(selectedId);
+        setGameState(outcome.nextState);
+        showTransientFeedback(
+          'error',
+          `Au! Iti nopo nga ${outcome.clickedAnimal.kadazan}. Ihum ${outcome.targetAnimal?.kadazan ?? ''}!`,
+        );
+        window.setTimeout(
+          () => soundEngine.speakWrong(outcome.clickedAnimal, outcome.targetAnimal),
+          260,
+        );
+      }
+    },
+    [bestScore, showTransientFeedback],
+  );
+
+  const toggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      soundEngine.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  // Global keyboard shortcuts (Enter/Space to start or select nearby, Esc/P to pause, M to mute, R to restart)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (adminOpen) {
+        if (e.code === 'Escape') setAdminOpen(false);
+        return;
+      }
+      if (recordsOpen) {
+        if (e.code === 'Escape') setRecordsOpen(false);
+        return;
+      }
+      if (studyOpen) {
+        if (e.code === 'Escape') setStudyOpen(false);
+        return;
+      }
+
+      const phase = gameStateRef.current.phase;
+      if (phase === 'title') {
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          startGame();
+        }
+        return;
+      }
+
+      if (phase === 'playing') {
+        if (e.code === 'Escape' || e.code === 'KeyP') {
+          e.preventDefault();
+          setGameState((prev) => ({ ...prev, phase: 'paused' }));
+        } else if (e.code === 'KeyM') {
+          e.preventDefault();
+          toggleMute();
+        } else if (e.code === 'KeyR') {
+          e.preventDefault();
+          startGame();
+        } else if ((e.code === 'Space' || e.code === 'Enter') && nearbyId) {
+          e.preventDefault();
+          handleSelectAnimal(nearbyId);
+        }
+        return;
+      }
+
+      if (phase === 'paused') {
+        if (e.code === 'Escape' || e.code === 'KeyP') {
+          e.preventDefault();
+          setGameState((prev) => ({ ...prev, phase: 'playing' }));
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [adminOpen, handleSelectAnimal, nearbyId, recordsOpen, startGame, studyOpen, toggleMute]);
+
+  const worldCallbacks = useMemo(
+    () => ({
+      onApproachAnimal: (id: AnimalId | null) => setNearbyId(id),
+      onSelectAnimal: handleSelectAnimal,
+      onStepSound: () => soundEngine.playStep(),
+    }),
+    [handleSelectAnimal],
+  );
+
+  const handleWorldReady = useCallback((controller: WorldController) => {
+    worldRef.current = controller;
+  }, []);
+
+  const handleSpeakAnimal = useCallback((animal: AnimalDef) => {
+    soundEngine.speakKadazandusun(animal);
+  }, []);
+
+  const anyModalOpen = studyOpen || recordsOpen || adminOpen;
+
+  return (
+    <main className="relative w-full h-full overflow-hidden">
+      <GameCanvas
+        phase={anyModalOpen ? 'paused' : gameState.phase}
+        callbacks={worldCallbacks}
+        onWorldReady={handleWorldReady}
+      />
+
+      {gameState.phase === 'title' && !adminOpen && (
+        <TitleOverlay
+          onStart={startGame}
+          onOpenStudy={() => setStudyOpen(true)}
+          authReady={authReady}
+          isSignedIn={Boolean(authUser)}
+          isAdmin={isAdmin}
+          authBusy={authBusy}
+          authError={authError}
+          profile={userProfile}
+          onGoogleSignIn={() => void handleGoogleSignIn()}
+          onSignOut={() => void handleSignOut()}
+          onOpenRecords={() => setRecordsOpen(true)}
+          onOpenAdmin={() => setAdminOpen(true)}
+        />
+      )}
+
+      {(gameState.phase === 'playing' || gameState.phase === 'paused') && !adminOpen && (
+        <GameHud
+          score={gameState.score}
+          foundCount={gameState.foundIds.length}
+          totalCount={gameState.queue.length}
+          streak={gameState.streak}
+          targetAnimal={targetAnimal}
+          nearbyAnimal={nearbyAnimal}
+          nearbyAlreadyFound={nearbyAlreadyFound}
+          muted={muted}
+          feedback={feedback}
+          onSpeakTarget={() => targetAnimal && soundEngine.speakKadazandusun(targetAnimal)}
+          onSelectNearby={handleSelectAnimal}
+          onJoystickMove={(x, y) => worldRef.current?.setJoystickVector(x, y)}
+          onToggleMute={toggleMute}
+          onPause={() => setGameState((prev) => ({ ...prev, phase: 'paused' }))}
+          onOpenStudy={() => setStudyOpen(true)}
+        />
+      )}
+
+      {gameState.phase === 'paused' && !anyModalOpen && (
+        <PauseModal
+          onResume={() => setGameState((prev) => ({ ...prev, phase: 'playing' }))}
+          onRestart={startGame}
+          onOpenStudy={() => setStudyOpen(true)}
+          onBackToTitle={() => {
+            worldRef.current?.resetWorld();
+            setGameState(createInitialGameState('title'));
+          }}
+        />
+      )}
+
+      {gameState.phase === 'gameover' && !anyModalOpen && (
+        <VictoryModal
+          score={gameState.score}
+          bestScore={Math.max(bestScore, gameState.score)}
+          elapsedSeconds={gameState.elapsedSeconds}
+          mistakes={gameState.mistakes}
+          isSignedIn={Boolean(authUser)}
+          syncState={syncState}
+          onGoogleSignIn={() => void handleGoogleSignIn()}
+          onPlayAgain={startGame}
+          onOpenStudy={() => setStudyOpen(true)}
+        />
+      )}
+
+      {studyOpen && (
+        <StudyModal onClose={() => setStudyOpen(false)} onSpeakAnimal={handleSpeakAnimal} />
+      )}
+
+      {recordsOpen && authUser && (
+        <StudentRecordsModal
+          uid={authUser.uid}
+          profile={userProfile}
+          onClose={() => setRecordsOpen(false)}
+        />
+      )}
+
+      {adminOpen && isAdmin && authUser && (
+        <AdminDashboardModal
+          adminUid={authUser.uid}
+          adminName={userProfile?.displayName || authUser.displayName || 'Admin'}
+          adminEmail={authUser.email}
+          variant="workspace"
+          onSwitchToGame={() => setAdminOpen(false)}
+          onSignOut={() => void handleSignOut()}
+        />
+      )}
+    </main>
+  );
+}

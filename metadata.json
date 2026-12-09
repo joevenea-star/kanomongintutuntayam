@@ -1,0 +1,6 @@
+{
+  "name": "Pangaan Nu Boros Kadazandusun",
+  "description": "Interactive 3D Kadazandusun Year 1 animal vocabulary adventure — find the matching animal for each spoken word.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

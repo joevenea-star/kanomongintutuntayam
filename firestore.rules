@@ -1,0 +1,301 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Global Security Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 160 &&
+        email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url == '' || url.matches('^https://.*'));
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.uid == '0HvRfsC3NIh0CAFVAfM3bPwlcQz2' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'joevenea@gmail.com'
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 2 & 4: Validation Blueprints (Synced verbatim with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'photoURL', 'role',
+          'bestScore', 'gamesCompleted', 'lastPlayedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'role',
+          'bestScore', 'gamesCompleted', 'lastPlayedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        isValidPhotoUrl(data.photoURL) &&
+        (data.role == 'murid' || data.role == 'admin') &&
+        data.bestScore is int &&
+        data.bestScore >= 0 &&
+        data.bestScore <= 1900 &&
+        data.gamesCompleted is int &&
+        data.gamesCompleted >= 0 &&
+        data.gamesCompleted <= 100000 &&
+        data.lastPlayedAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidEmail(data.email) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGameSession(data) {
+      return data.keys().hasAll([
+          'uid', 'studentName', 'score', 'mistakes', 'bestStreak',
+          'elapsedSeconds', 'foundCount', 'stars', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'studentName', 'score', 'mistakes', 'bestStreak',
+          'elapsedSeconds', 'foundCount', 'stars', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.studentName is string &&
+        data.studentName.size() >= 1 &&
+        data.studentName.size() <= 80 &&
+        data.score is int &&
+        data.score >= 0 &&
+        data.score <= 1900 &&
+        data.mistakes is int &&
+        data.mistakes >= 0 &&
+        data.mistakes <= 500 &&
+        data.bestStreak is int &&
+        data.bestStreak >= 0 &&
+        data.bestStreak <= 10 &&
+        data.elapsedSeconds is int &&
+        data.elapsedSeconds >= 0 &&
+        data.elapsedSeconds <= 86400 &&
+        data.foundCount is int &&
+        data.foundCount == 10 &&
+        data.stars is int &&
+        data.stars >= 1 &&
+        data.stars <= 3 &&
+        data.status == 'completed' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidEmail(data.email) &&
+        data.grantedBy is string &&
+        data.grantedBy.size() >= 1 &&
+        data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId} (Public-Safe Profile)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastPlayedAt == request.time &&
+        (incoming().role == 'murid' || (incoming().role == 'admin' && isAdmin()));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'bestScore', 'gamesCompleted', 'lastPlayedAt', 'updatedAt'
+            ]) &&
+            incoming().bestScore >= existing().bestScore &&
+            incoming().gamesCompleted >= existing().gamesCompleted &&
+            incoming().gamesCompleted <= existing().gamesCompleted + 1
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() &&
+        isValidId(userId) &&
+        userId != request.auth.uid &&
+        userId != '0HvRfsC3NIh0CAFVAfM3bPwlcQz2';
+
+      // Isolated PII Subcollection (/users/{userId}/private/info)
+      match /private/{infoId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          infoId == 'info' &&
+          (isOwner(userId) || isAdmin());
+
+        allow list: if isSignedIn() &&
+          isValidId(userId) &&
+          (existing().uid == request.auth.uid || isAdmin());
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          infoId == 'info' &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == userId &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            exists(/databases/$(database)/documents/users/$(userId)) ||
+            existsAfter(/databases/$(database)/documents/users/$(userId))
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          infoId == 'info' &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) && (
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+            ) ||
+            isAdmin()
+          );
+
+        allow delete: if isAdmin() &&
+          isValidId(userId) &&
+          infoId == 'info' &&
+          userId != '0HvRfsC3NIh0CAFVAfM3bPwlcQz2';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /gameSessions/{sessionId}
+    // -------------------------------------------------------------------------
+    match /gameSessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(sessionId) &&
+        isValidGameSession(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(sessionId) &&
+        isValidGameSession(incoming()) &&
+        isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{adminUid}
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRole(incoming()) &&
+        incoming().uid == adminUid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() &&
+        isValidId(adminUid) &&
+        adminUid != request.auth.uid &&
+        adminUid != '0HvRfsC3NIh0CAFVAfM3bPwlcQz2';
+    }
+
+    // -------------------------------------------------------------------------
+    // Connection check doc for startup testConnection()
+    // -------------------------------------------------------------------------
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+  }
+}

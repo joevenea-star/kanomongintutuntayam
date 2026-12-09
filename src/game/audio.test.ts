@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  formatCorrectVoice,
+  formatPromptVoice,
+  formatWrongVoice,
+  getSpokenWord,
+  pickIndonesianVoice,
+  VICTORY_VOICE_TEXT,
+} from './audio';
+
+test('getSpokenWord preserves glottal apostrophe as curly ’ for Sada’ and Kara’', () => {
+  assert.equal(getSpokenWord("Sada'"), 'Sada’');
+  assert.equal(getSpokenWord("Kara'"), 'Kara’');
+  assert.equal(getSpokenWord('Tingau'), 'Tingau');
+});
+
+test('voice-over formatters match Kadazandusun voice-over scripts', () => {
+  assert.equal(formatPromptVoice({ kadazan: 'Tingau' }), 'Ihumo’ Tingau');
+  assert.equal(
+    formatCorrectVoice({ kadazan: 'Tingau' }, { kadazan: 'Tasu' }),
+    'Otopot! Iti Tingau. Dondoh ihumo’ Tasu',
+  );
+  assert.equal(formatCorrectVoice({ kadazan: "Sada'" }, null), 'Otopot! Iti Sada’');
+  assert.equal(
+    formatWrongVoice({ kadazan: 'Tasu' }, { kadazan: "Kara'" }),
+    'Okon, iti Tasu. Ihumo’ Kara’',
+  );
+  assert.equal(VICTORY_VOICE_TEXT, 'Osonong kopio! Noihum nu ngawi tongotayam!');
+});
+
+test('pickIndonesianVoice prefers id-ID and id* voices over other locales', () => {
+  const voices = [
+    { lang: 'en-US', name: 'Google US English' },
+    { lang: 'ms-MY', name: 'Malay Malaysia' },
+    { lang: 'id-ID', name: 'Google Bahasa Indonesia' },
+  ];
+  assert.equal(pickIndonesianVoice(voices)?.lang, 'id-ID');
+
+  const prefixOnly = [
+    { lang: 'en-GB', name: 'British' },
+    { lang: 'id', name: 'Indonesian' },
+  ];
+  assert.equal(pickIndonesianVoice(prefixOnly)?.lang, 'id');
+
+  assert.equal(pickIndonesianVoice([{ lang: 'en-US', name: 'English' }]), null);
+});

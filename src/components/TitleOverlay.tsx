@@ -1,0 +1,222 @@
+import { Award, BookOpen, LogOut, Play, ShieldCheck } from 'lucide-react';
+import type { StudentProfileRecord } from '../services/gameRecords';
+
+interface TitleOverlayProps {
+  onStart: () => void;
+  onOpenStudy: () => void;
+  authReady: boolean;
+  isSignedIn: boolean;
+  isAdmin: boolean;
+  authBusy: boolean;
+  authError: string | null;
+  profile: StudentProfileRecord | null;
+  onGoogleSignIn: () => void;
+  onSignOut: () => void;
+  onOpenRecords: () => void;
+  onOpenAdmin: () => void;
+}
+
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      />
+    </svg>
+  );
+}
+
+export function TitleOverlay({
+  onStart,
+  onOpenStudy,
+  authReady,
+  isSignedIn,
+  isAdmin,
+  authBusy,
+  authError,
+  profile,
+  onGoogleSignIn,
+  onSignOut,
+  onOpenRecords,
+  onOpenAdmin,
+}: TitleOverlayProps) {
+  return (
+    <div className="fixed inset-0 z-20 flex flex-col justify-between gap-3 p-4 sm:p-8 pointer-events-none">
+      {/* Top-Right Google Account & Role Bar */}
+      <div className="flex flex-col items-end gap-2">
+        <div
+          data-testid="account-bar"
+          className="pointer-events-auto bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-2xl px-3.5 py-2 shadow-lg flex flex-wrap items-center gap-2.5 max-w-full"
+        >
+          {!authReady ? (
+            <span className="text-xs font-medium text-[#4B5563]">Menyemak akaun...</span>
+          ) : isSignedIn && profile ? (
+            <>
+              <div className="flex items-center gap-2 min-w-0">
+                {profile.photoURL ? (
+                  <img
+                    src={profile.photoURL}
+                    alt={profile.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-full border border-[#EAB308] object-cover shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-[#DCFCE7] border border-[#16A34A] text-[#15803D] font-display font-bold text-sm flex items-center justify-center shrink-0">
+                    {profile.displayName.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 leading-tight">
+                  <div className="text-sm font-bold text-[#1C2B1E] truncate max-w-[140px] sm:max-w-[200px]">
+                    {profile.displayName}
+                  </div>
+                  <div className="text-[11px] font-semibold text-[#6B7280] tabular-nums">
+                    {isAdmin ? 'Paparan Admin (Pratonton)' : 'Paparan Murid'} · Terbaik {profile.bestScore}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    data-testid="open-admin-btn"
+                    onClick={onOpenAdmin}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#14532D] hover:bg-[#166534] text-[#FDE047] text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Paparan Admin</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="open-records-btn"
+                  onClick={onOpenRecords}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <Award className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Rekod Saya</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  disabled={authBusy}
+                  aria-label="Log keluar akaun Google"
+                  className="w-8 h-8 rounded-xl bg-[#F3F4F6] hover:bg-[#FEE2E2] text-[#4B5563] hover:text-[#DC2626] flex items-center justify-center cursor-pointer disabled:opacity-50"
+                >
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              data-testid="google-signin-btn"
+              onClick={onGoogleSignIn}
+              disabled={authBusy}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F9FAFB] border border-[#D1D5DB] text-[#1F2937] text-xs sm:text-sm font-semibold shadow-sm cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <GoogleIcon />
+              <span>{authBusy ? 'Sedang log masuk...' : 'Log Masuk Google'}</span>
+            </button>
+          )}
+        </div>
+
+        {authError && (
+          <div
+            role="alert"
+            className="pointer-events-auto rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3 py-1.5 text-xs font-medium shadow-md"
+          >
+            {authError}
+          </div>
+        )}
+      </div>
+
+      {/* Primary Title Card anchored cleanly on left/center-left leaving 3D vista open */}
+      <div className="w-full max-w-lg mx-auto md:mx-0 md:ml-6 bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-3xl p-5 sm:p-8 shadow-2xl pointer-events-auto">
+        {/* Bespoke Inline SVG Emblem Lockup */}
+        <div className="flex items-center gap-4 mb-4">
+          <svg viewBox="0 0 64 64" className="w-14 h-14 shrink-0" aria-hidden="true">
+            <circle cx="32" cy="32" r="30" fill="#FEF3C7" stroke="#D97706" strokeWidth="3" />
+            <circle cx="46" cy="18" r="7" fill="#F59E0B" />
+            <path
+              d="M8 46 L22 24 L31 33 L41 19 L56 46 Z"
+              fill="#15803D"
+              stroke="#14532D"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <path d="M22 24 L27 30 L22 31 L18 29 Z" fill="#F8FAFC" />
+            <path d="M41 19 L46 28 L41 29 L37 26 Z" fill="#F8FAFC" />
+            <path d="M8 46 Q32 41 56 46 L52 52 Q32 56 12 52 Z" fill="#22C55E" />
+          </svg>
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-[#B45309] uppercase">
+              Boros Kadazandusun Toun 1
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1C2B1E] leading-tight text-balance">
+              Ngaran Tayam Boros Kadazandusun
+            </h1>
+          </div>
+        </div>
+
+        <p className="font-display text-lg font-semibold text-[#15803D] mb-2">
+          Ihumo&apos; Tayam — Ngaran Tayam
+        </p>
+
+        <p className="text-sm sm:text-base text-[#374151] leading-relaxed mb-5">
+          Explore the sunlit meadow around Mount Kinabalu, listen to each Kadazandusun animal name,
+          and guide your explorer to find all 10 friendly animals.
+        </p>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            data-start="true"
+            onClick={onStart}
+            className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] active:translate-y-0.5 text-white font-display text-lg font-bold shadow-md transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
+          >
+            <Play className="w-5 h-5 fill-current" aria-hidden="true" />
+            <span>Timpuun Mamain</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenStudy}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] font-display text-base font-semibold border border-[#F59E0B] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97706] whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-5 h-5" aria-hidden="true" />
+            <span>Kaad Boros</span>
+          </button>
+        </div>
+
+        {!isSignedIn && authReady && (
+          <p className="mt-4 text-xs text-[#4B5563]">
+            Murid &amp; Admin: tekan <span className="font-semibold text-[#1C2B1E]">Log Masuk Google</span> di atas untuk simpan markah ke Firebase.
+          </p>
+        )}
+      </div>
+
+      {/* Flat borderless control hint in bottom safe margin */}
+      <div className="text-center">
+        <p className="inline-block px-4 py-1.5 rounded-lg bg-[#1C2B1E]/80 text-white text-xs sm:text-sm font-medium">
+          WASD / Panah · Gerak · Klik Tayam · Space Pilih · Enter Mula · Esc Jeda
+        </p>
+      </div>
+    </div>
+  );
+}
