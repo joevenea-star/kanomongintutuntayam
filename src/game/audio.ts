@@ -37,6 +37,7 @@ export function formatWrongVoice(
 export interface VoiceLike {
   lang: string;
   name?: string;
+  default?: boolean;
 }
 
 export function pickIndonesianVoice<T extends VoiceLike>(voices: readonly T[]): T | null {
@@ -49,28 +50,41 @@ export function pickIndonesianVoice<T extends VoiceLike>(voices: readonly T[]): 
   return byName ?? null;
 }
 
+export function pickBestSpeechVoice<T extends VoiceLike>(voices: readonly T[]): T | null {
+  const idVoice = pickIndonesianVoice(voices);
+  if (idVoice) return idVoice;
+
+  const norm = (lang: string) => lang.toLowerCase().replace(/_/g, '-');
+  const msExact = voices.find((v) => norm(v.lang) === 'ms-my');
+  if (msExact) return msExact;
+  const msPrefix = voices.find((v) => norm(v.lang).startsWith('ms'));
+  if (msPrefix) return msPrefix;
+  const msName = voices.find((v) => (v.name ?? '').toLowerCase().includes('malay'));
+  if (msName) return msName;
+
+  const defaultVoice = voices.find((v) => v.default);
+  return defaultVoice ?? voices[0] ?? null;
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private audioUnlocked = false;
-  private speechUnlocked = false;
   private cachedVoices: SpeechSynthesisVoice[] = [];
   private activeUtterances = new Set<SpeechSynthesisUtterance>();
-  private speechSeq = 0;
-  private cancelTimer: number | null = null;
 
   constructor() {
     if (typeof window === 'undefined') return;
 
-    // Bind global first-touch/click unlockers for iOS Safari / iPhone
+    // Bind global first-gesture unlocker (click/touchend are required by iOS Safari speech & audio)
     const onFirstGesture = () => {
       this.unlock();
-      window.removeEventListener('touchstart', onFirstGesture, true);
-      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('touchend', onFirstGesture, true);
+      window.removeEventListener('pointerup', onFirstGesture, true);
       window.removeEventListener('click', onFirstGesture, true);
     };
-    window.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
-    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('pointerup', onFirstGesture, { capture: true, passive: true });
     window.addEventListener('click', onFirstGesture, { capture: true, passive: true });
 
     if ('speechSynthesis' in window) {
@@ -86,13 +100,13 @@ class SoundEngine {
   }
 
   /**
-   * Synchronously unlocks Web Audio, iOS AudioSession ('playback'), and Web Speech API
-   * inside a direct user gesture so iPhone / Safari does not silence game sound or voice-over.
+   * Unlocks Web Audio & iOS AudioSession ('playback') synchronously inside a user gesture.
+   * Note: Do NOT queue a dummy SpeechSynthesisUtterance here, because setting pending=true
+   * forces subsequent speech into cancel()+setTimeout which breaks iOS Safari gesture activation.
    */
   unlock() {
     if (typeof window === 'undefined') return;
 
-    // iOS 16.4+ Safari: route audio via playback session so physical Ring/Silent switch does not mute game audio
     try {
       const navWithSession = navigator as Navigator & { audioSession?: { type: string } };
       if (navWithSession.audioSession && navWithSession.audioSession.type !== 'playback') {
@@ -126,22 +140,15 @@ class SoundEngine {
       }
     }
 
-    if (!this.speechUnlocked && 'speechSynthesis' in window) {
+    if ('speechSynthesis' in window) {
       try {
         const synth = window.speechSynthesis;
-        this.cachedVoices = synth.getVoices();
-        if (!synth.speaking && !synth.pending) {
-          const primer = new SpeechSynthesisUtterance(' ');
-          primer.lang = 'id-ID';
-          primer.volume = 0;
-          this.activeUtterances.add(primer);
-          primer.onend = () => this.activeUtterances.delete(primer);
-          primer.onerror = () => this.activeUtterances.delete(primer);
-          synth.speak(primer);
+        const voices = synth.getVoices();
+        if (voices.length > 0) {
+          this.cachedVoices = voices;
         }
-        this.speechUnlocked = true;
       } catch {
-        // Ignore speech primer error
+        // Ignore
       }
     }
   }
@@ -149,11 +156,6 @@ class SoundEngine {
   setMuted(muted: boolean) {
     this.muted = muted;
     if (muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      this.speechSeq++;
-      if (this.cancelTimer !== null) {
-        window.clearTimeout(this.cancelTimer);
-        this.cancelTimer = null;
-      }
       try {
         window.speechSynthesis.cancel();
         this.activeUtterances.clear();
@@ -279,49 +281,41 @@ class SoundEngine {
     if (!('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
-      const currentSeq = ++this.speechSeq;
-      if (this.cancelTimer !== null) {
-        window.clearTimeout(this.cancelTimer);
-        this.cancelTimer = null;
-      }
 
-      const dispatchSpeak = () => {
-        if (this.muted || currentSeq !== this.speechSeq) return;
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'id-ID';
-        utterance.rate = rate;
-        utterance.pitch = 1.05;
-        utterance.volume = 1;
-
-        const liveVoices = synth.getVoices();
-        const voices = liveVoices.length > 0 ? liveVoices : this.cachedVoices;
-        const idVoice = pickIndonesianVoice(voices);
-        if (idVoice) {
-          utterance.voice = idVoice;
-        }
-
-        // Retain reference until speech ends so iOS Safari GC does not drop utterance mid-play
-        this.activeUtterances.add(utterance);
-        utterance.onend = () => this.activeUtterances.delete(utterance);
-        utterance.onerror = () => this.activeUtterances.delete(utterance);
-
-        if (synth.paused) {
-          synth.resume();
-        }
-        synth.speak(utterance);
-      };
-
-      // Avoid synchronous cancel()+speak() race in iOS WebKit: only cancel when busy
+      // Cancel only if actively speaking/pending, then immediately speak synchronously
+      // inside the active user gesture so iOS Safari never drops the utterance.
       if (synth.speaking || synth.pending) {
         synth.cancel();
         this.activeUtterances.clear();
-        this.cancelTimer = window.setTimeout(() => {
-          this.cancelTimer = null;
-          dispatchSpeak();
-        }, 60);
-      } else {
-        dispatchSpeak();
       }
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = rate;
+      utterance.pitch = 1.05;
+      utterance.volume = 1;
+
+      const liveVoices = synth.getVoices();
+      const voices = liveVoices.length > 0 ? liveVoices : this.cachedVoices;
+      if (voices.length > 0) {
+        this.cachedVoices = voices;
+      }
+
+      const bestVoice = pickBestSpeechVoice(voices);
+      if (bestVoice) {
+        utterance.voice = bestVoice;
+        utterance.lang = bestVoice.lang.replace(/_/g, '-');
+      } else {
+        utterance.lang = 'id-ID';
+      }
+
+      this.activeUtterances.add(utterance);
+      utterance.onend = () => this.activeUtterances.delete(utterance);
+      utterance.onerror = () => this.activeUtterances.delete(utterance);
+
+      if (synth.paused) {
+        synth.resume();
+      }
+      synth.speak(utterance);
     } catch {
       // Safe fallback when speech synthesis is unavailable
     }
@@ -343,16 +337,19 @@ class SoundEngine {
 
   speakCorrect(animal: AnimalDef, nextTarget: AnimalDef | null) {
     if (this.muted || typeof window === 'undefined') return;
+    this.unlock();
     this.speakIndonesian(formatCorrectVoice(animal, nextTarget), 0.88);
   }
 
   speakWrong(clicked: AnimalDef, target: AnimalDef | null) {
     if (this.muted || typeof window === 'undefined') return;
+    this.unlock();
     this.speakIndonesian(formatWrongVoice(clicked, target), 0.88);
   }
 
   speakVictory() {
     if (this.muted || typeof window === 'undefined') return;
+    this.unlock();
     this.speakIndonesian(VICTORY_VOICE_TEXT, 0.9);
   }
 }

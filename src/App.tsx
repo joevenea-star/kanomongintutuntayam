@@ -276,17 +276,15 @@ export default function App() {
         }
 
         if (outcome.nextState.phase === 'gameover') {
-          window.setTimeout(() => {
-            soundEngine.playVictory();
-            soundEngine.speakVictory();
-          }, 320);
+          soundEngine.playVictory();
+          soundEngine.speakVictory();
         } else {
           showTransientFeedback(
             'success',
             `Otopot! +${outcome.pointsAwarded} · ${outcome.clickedAnimal.kadazan} (${outcome.clickedAnimal.english})`,
           );
           const nextTarget = getTargetAnimal(outcome.nextState);
-          window.setTimeout(() => soundEngine.speakCorrect(outcome.clickedAnimal, nextTarget), 450);
+          soundEngine.speakCorrect(outcome.clickedAnimal, nextTarget);
         }
       } else {
         soundEngine.playWrong();
@@ -296,10 +294,7 @@ export default function App() {
           'error',
           `Au! Iti nopo nga ${outcome.clickedAnimal.kadazan}. Ihum ${outcome.targetAnimal?.kadazan ?? ''}!`,
         );
-        window.setTimeout(
-          () => soundEngine.speakWrong(outcome.clickedAnimal, outcome.targetAnimal),
-          260,
-        );
+        soundEngine.speakWrong(outcome.clickedAnimal, outcome.targetAnimal);
       }
     },
     [bestScore, showTransientFeedback],

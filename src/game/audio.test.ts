@@ -5,6 +5,7 @@ import {
   formatPromptVoice,
   formatWrongVoice,
   getSpokenWord,
+  pickBestSpeechVoice,
   pickIndonesianVoice,
   VICTORY_VOICE_TEXT,
 } from './audio';
@@ -50,4 +51,21 @@ test('pickIndonesianVoice prefers id-ID and id* voices over other locales', () =
   assert.equal(pickIndonesianVoice(iosUnderscore)?.lang, 'id_ID');
 
   assert.equal(pickIndonesianVoice([{ lang: 'en-US', name: 'English' }]), null);
+});
+
+test('pickBestSpeechVoice falls back from id-ID to ms-MY then default voice for iOS compatibility', () => {
+  assert.equal(
+    pickBestSpeechVoice([
+      { lang: 'en-US', name: 'Samantha', default: true },
+      { lang: 'ms-MY', name: 'Amira' },
+    ])?.lang,
+    'ms-MY',
+  );
+  assert.equal(
+    pickBestSpeechVoice([
+      { lang: 'en-GB', name: 'Daniel' },
+      { lang: 'en-US', name: 'Samantha', default: true },
+    ])?.name,
+    'Samantha',
+  );
 });

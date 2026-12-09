@@ -356,11 +356,18 @@ export function createMeadowWorld(
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
 
+  let tapCandidateAnimalId: AnimalId | null = null;
+  let tapStartX = 0;
+  let tapStartY = 0;
+
   const onPointerDown = (e: PointerEvent) => {
     if (currentPhase !== 'playing') return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const rect = renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    tapCandidateAnimalId = null;
+    tapStartX = e.clientX;
+    tapStartY = e.clientY;
     pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -377,7 +384,7 @@ export function createMeadowWorld(
           if (dist <= 4.2) {
             pendingClickAnimalId = null;
             clickTargetPos = null;
-            callbacksRef.current.onSelectAnimal(id);
+            tapCandidateAnimalId = id;
           } else {
             // Walk smoothly toward the clicked animal and select upon arrival
             const approachDist = 2.3;
@@ -401,7 +408,17 @@ export function createMeadowWorld(
     }
   };
 
+  const onPointerUp = (e: PointerEvent) => {
+    const candidate = tapCandidateAnimalId;
+    tapCandidateAnimalId = null;
+    if (!candidate || currentPhase !== 'playing') return;
+    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) <= 18) {
+      callbacksRef.current.onSelectAnimal(candidate);
+    }
+  };
+
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
+  renderer.domElement.addEventListener('pointerup', onPointerUp);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
@@ -753,6 +770,7 @@ export function createMeadowWorld(
       window.removeEventListener('blur', clearKeys);
       document.removeEventListener('visibilitychange', clearKeys);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
 
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
