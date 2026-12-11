@@ -4,7 +4,12 @@ import {
   isBootstrappedAdmin,
   sanitizeDisplayName,
   sanitizePhotoUrl,
+  validateEmailValue,
 } from './gameValidation';
+
+export function normalizeGoogleLoginHint(email: string | null | undefined): string | null {
+  return validateEmailValue(email);
+}
 
 export function isStandalonePWA(): boolean {
   if (typeof window === 'undefined') return false;

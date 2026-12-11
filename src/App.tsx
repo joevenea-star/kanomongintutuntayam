@@ -33,6 +33,7 @@ import {
   isEmbeddedInAppBrowser,
   isInIframe,
   isStandalonePWA,
+  normalizeGoogleLoginHint,
   shouldPreferRedirectAuth,
 } from './services/authHelpers';
 import {
@@ -176,7 +177,7 @@ export default function App() {
     return () => unsubscribe();
   }, [autostart]);
 
-  const handleGoogleSignIn = useCallback(async () => {
+  const handleGoogleSignIn = useCallback(async (emailHint?: string) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setAuthError('Tiada sambungan internet untuk log masuk Google.');
       return;
@@ -187,6 +188,22 @@ export default function App() {
         'Sila buka pautan ini dalam pelayar Chrome atau Safari (bukan di dalam WhatsApp/Telegram) untuk log masuk Google.',
       );
       return;
+    }
+
+    if (emailHint !== undefined) {
+      const normalizedEmail = normalizeGoogleLoginHint(emailHint);
+      if (!normalizedEmail) {
+        setAuthError('Sila isi alamat emel Google yang sah dahulu (contoh: murid@gmail.com).');
+        return;
+      }
+      googleProvider.setCustomParameters({
+        prompt: 'select_account',
+        login_hint: normalizedEmail,
+      });
+    } else {
+      googleProvider.setCustomParameters({
+        prompt: 'select_account',
+      });
     }
 
     setAuthBusy(true);
@@ -507,6 +524,13 @@ export default function App() {
   // Global keyboard shortcuts (Enter/Space to start or select nearby, Esc/P to pause, M to mute, R to restart)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
       if (adminOpen) {
         if (e.code === 'Escape') setAdminOpen(false);
         return;
@@ -598,7 +622,7 @@ export default function App() {
           profile={userProfile}
           isOnline={isOnline}
           pendingCount={pendingCount}
-          onGoogleSignIn={() => void handleGoogleSignIn()}
+          onGoogleSignIn={(email) => void handleGoogleSignIn(email)}
           onSignOut={() => void handleSignOut()}
           onOpenRecords={() => setRecordsOpen(true)}
           onOpenAdmin={() => setAdminOpen(true)}

@@ -1,4 +1,6 @@
+import { useRef, useState, type FormEvent } from 'react';
 import { Award, BookOpen, LogOut, Play, ShieldCheck, Volume2 } from 'lucide-react';
+import { normalizeGoogleLoginHint } from '../services/authHelpers';
 import type { StudentProfileRecord } from '../services/gameRecords';
 import { OfflineIndicator } from './OfflineIndicator';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -15,7 +17,7 @@ interface TitleOverlayProps {
   profile: StudentProfileRecord | null;
   isOnline: boolean;
   pendingCount: number;
-  onGoogleSignIn: () => void;
+  onGoogleSignIn: (emailHint: string) => void;
   onSignOut: () => void;
   onOpenRecords: () => void;
   onOpenAdmin: () => void;
@@ -61,6 +63,24 @@ export function TitleOverlay({
   onOpenRecords,
   onOpenAdmin,
 }: TitleOverlayProps) {
+  const [emailInput, setEmailInput] = useState('');
+  const [emailValidationError, setEmailValidationError] = useState<string | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleEmailSignInSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const validEmail = normalizeGoogleLoginHint(emailInput);
+    if (!validEmail) {
+      setEmailValidationError('Sila isi emel Google yang sah dahulu (contoh: murid@gmail.com).');
+      emailInputRef.current?.focus();
+      return;
+    }
+    setEmailValidationError(null);
+    onGoogleSignIn(validEmail);
+  };
+
+  const displayedAuthError = emailValidationError || authError;
+
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between gap-3 p-4 sm:p-8 pointer-events-none">
       {/* Top Bar: PWA Install + Offline Status (Left) | Google Account & Role Bar (Right) */}
@@ -198,8 +218,8 @@ export function TitleOverlay({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {isSignedIn && authReady ? (
+        {isSignedIn && authReady ? (
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               data-start="true"
@@ -208,43 +228,80 @@ export function TitleOverlay({
               className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] active:translate-y-0.5 text-white font-display text-lg font-bold shadow-md transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
             >
               <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-              <span>Mula</span>
+              <span>Timpuun Mamain</span>
             </button>
-          ) : (
+
             <button
               type="button"
-              data-testid="title-card-google-signin-btn"
-              onClick={onGoogleSignIn}
-              disabled={authBusy || !authReady}
-              className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white hover:bg-[#F0FDF4] active:translate-y-0.5 border-2 border-[#16A34A] text-[#14532D] font-display text-base sm:text-lg font-bold shadow-md transition-transform cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
+              onClick={onOpenStudy}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] font-display text-base font-semibold border border-[#F59E0B] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97706] whitespace-nowrap shrink-0"
             >
-              <GoogleIcon />
-              <span>
-                {!authReady
-                  ? 'Menyemak akaun...'
-                  : authBusy
-                    ? 'Sedang log masuk...'
-                    : 'Log Masuk Google untuk Bermain'}
-              </span>
+              <BookOpen className="w-5 h-5" aria-hidden="true" />
+              <span>Kaad Boros</span>
             </button>
-          )}
+          </div>
+        ) : (
+          <form onSubmit={handleEmailSignInSubmit} noValidate className="space-y-3">
+            <div>
+              <label
+                htmlFor="student-google-email"
+                className="block text-xs font-bold uppercase tracking-wide text-[#14532D] mb-1.5"
+              >
+                Emel Google Pemain
+              </label>
+              <input
+                ref={emailInputRef}
+                id="student-google-email"
+                data-testid="google-email-input"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={emailInput}
+                onChange={(e) => {
+                  setEmailInput(e.target.value);
+                  if (emailValidationError) setEmailValidationError(null);
+                }}
+                placeholder="Contoh: murid@gmail.com"
+                disabled={authBusy || !authReady}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-[#BBF7D0] focus:border-[#16A34A] focus:outline-none text-sm font-medium text-[#1C2B1E] placeholder:text-[#9CA3AF] disabled:opacity-60"
+              />
+            </div>
 
-          <button
-            type="button"
-            onClick={onOpenStudy}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] font-display text-base font-semibold border border-[#F59E0B] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97706] whitespace-nowrap shrink-0"
-          >
-            <BookOpen className="w-5 h-5" aria-hidden="true" />
-            <span>Kaad Boros</span>
-          </button>
-        </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                data-testid="title-card-google-signin-btn"
+                disabled={authBusy || !authReady}
+                className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-white hover:bg-[#F0FDF4] active:translate-y-0.5 border-2 border-[#16A34A] text-[#14532D] font-display text-base sm:text-lg font-bold shadow-md transition-transform cursor-pointer disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
+              >
+                <GoogleIcon />
+                <span>
+                  {!authReady
+                    ? 'Menyemak akaun...'
+                    : authBusy
+                      ? 'Sedang log masuk...'
+                      : 'Log Masuk Google'}
+                </span>
+              </button>
 
-        {!isSignedIn && authError && (
+              <button
+                type="button"
+                onClick={onOpenStudy}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] font-display text-base font-semibold border border-[#F59E0B] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D97706] whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-5 h-5" aria-hidden="true" />
+                <span>Kaad Boros</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {!isSignedIn && displayedAuthError && (
           <div
             role="alert"
             className="mt-4 rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] px-3.5 py-2 text-xs font-medium"
           >
-            {authError}
+            {displayedAuthError}
           </div>
         )}
 
@@ -258,7 +315,8 @@ export function TitleOverlay({
           !isSignedIn &&
           authReady && (
             <p className="mt-4 text-xs font-medium text-[#92400E]">
-              Murid perlu log masuk dengan akaun <span className="font-bold text-[#1C2B1E]">Google</span> terlebih dahulu sebelum boleh mula bermain.
+              Isi emel <span className="font-bold text-[#1C2B1E]">Google</span> anda dan log masuk dahulu sebelum butang{' '}
+              <span className="font-bold text-[#15803D]">Timpuun Mamain</span> muncul.
             </p>
           )
         )}

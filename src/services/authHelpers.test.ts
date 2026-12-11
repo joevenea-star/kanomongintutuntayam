@@ -6,6 +6,7 @@ import {
   canStartGame,
   formatGoogleAuthError,
   isEmbeddedInAppBrowser,
+  normalizeGoogleLoginHint,
   shouldPreferRedirectAuth,
 } from './authHelpers';
 
@@ -90,4 +91,11 @@ test('isEmbeddedInAppBrowser detects WhatsApp/Instagram/WebView and allows Safar
     ),
     false,
   );
+});
+
+test('normalizeGoogleLoginHint validates and normalizes Google email addresses', () => {
+  assert.equal(normalizeGoogleLoginHint('  Murid.Satu@Gmail.com '), 'murid.satu@gmail.com');
+  assert.equal(normalizeGoogleLoginHint(''), null);
+  assert.equal(normalizeGoogleLoginHint('bukan-emel'), null);
+  assert.equal(normalizeGoogleLoginHint('murid@'), null);
 });
