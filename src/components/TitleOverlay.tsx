@@ -203,11 +203,12 @@ export function TitleOverlay({
             <button
               type="button"
               data-start="true"
+              data-testid="start-game-btn"
               onClick={onStart}
               className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] active:translate-y-0.5 text-white font-display text-lg font-bold shadow-md transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16A34A] whitespace-nowrap shrink-0"
             >
               <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-              <span>Timpuun Mamain</span>
+              <span>Mula</span>
             </button>
           ) : (
             <button

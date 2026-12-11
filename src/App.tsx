@@ -203,7 +203,14 @@ export default function App() {
       } else {
         const credential = await signInWithPopup(auth, googleProvider);
         if (credential.user) {
-          setAuthUser(credential.user);
+          const signedInUser = credential.user;
+          setAuthUser(signedInUser);
+          setUserProfile((prev) =>
+            prev && prev.uid === signedInUser.uid
+              ? prev
+              : buildFallbackProfileFromUser(signedInUser, readBestScore()),
+          );
+          setAuthReady(true);
         }
       }
     } catch (err) {
