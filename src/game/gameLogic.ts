@@ -184,3 +184,46 @@ export function calculateStarRating(mistakes: number): 1 | 2 | 3 {
   if (mistakes <= 4) return 2;
   return 1;
 }
+
+/**
+ * Converts screen/joystick/WASD input (right: +X, forward: +up) into world XZ movement
+ * relative to the current 360-degree camera orbit yaw.
+ */
+export function computeCameraRelativeMovement(
+  inputRight: number,
+  inputForward: number,
+  orbitYaw: number,
+): { x: number; z: number } {
+  const sinYaw = Math.sin(orbitYaw);
+  const cosYaw = Math.cos(orbitYaw);
+  const forwardX = -sinYaw;
+  const forwardZ = -cosYaw;
+  const rightX = cosYaw;
+  const rightZ = -sinYaw;
+  return {
+    x: forwardX * inputForward + rightX * inputRight,
+    z: forwardZ * inputForward + rightZ * inputRight,
+  };
+}
+
+/**
+ * Computes 360-degree spherical camera offset and forward look offset around the player.
+ */
+export function computeOrbitCameraOffset(
+  orbitYaw: number,
+  orbitPitch: number,
+  distance: number,
+): { dx: number; dy: number; dz: number; lookX: number; lookZ: number } {
+  const clampedPitch = Math.max(0.2, Math.min(0.88, orbitPitch));
+  const clampedDist = Math.max(6, Math.min(16, distance));
+  const horiz = clampedDist * Math.cos(clampedPitch);
+  const sinYaw = Math.sin(orbitYaw);
+  const cosYaw = Math.cos(orbitYaw);
+  return {
+    dx: sinYaw * horiz,
+    dy: clampedDist * Math.sin(clampedPitch) + 1.1,
+    dz: cosYaw * horiz,
+    lookX: -sinYaw * 1.8,
+    lookZ: -cosYaw * 1.8,
+  };
+}

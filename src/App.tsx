@@ -30,6 +30,7 @@ import {
   canFallbackToRedirect,
   canStartGame,
   formatGoogleAuthError,
+  isEmbeddedInAppBrowser,
   isInIframe,
   isStandalonePWA,
   shouldPreferRedirectAuth,
@@ -95,10 +96,13 @@ export default function App() {
   const isOnline = useOnlineStatus();
   const [pendingCount, setPendingCount] = useState<number>(() => getPendingSessions().length);
   const sessionSavedRef = useRef(false);
+  const flushingRef = useRef(false);
 
   const worldRef = useRef<WorldController | null>(null);
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
+  const userProfileRef = useRef(userProfile);
+  userProfileRef.current = userProfile;
   const feedbackTimerRef = useRef<number | null>(null);
 
   const isAdmin = userProfile?.role === 'admin';
@@ -178,6 +182,13 @@ export default function App() {
       return;
     }
 
+    if (isEmbeddedInAppBrowser()) {
+      setAuthError(
+        'Sila buka pautan ini dalam pelayar Chrome atau Safari (bukan di dalam WhatsApp/Telegram) untuk log masuk Google.',
+      );
+      return;
+    }
+
     setAuthBusy(true);
     setAuthError(null);
     const inIframe = isInIframe();
@@ -234,19 +245,20 @@ export default function App() {
     }
   }, []);
 
-  // Flush any queued offline rounds to Firestore once connectivity and auth are active
-  useEffect(() => {
-    if (!isOnline || !authReady || !authUser) return;
-    if (getPendingSessions().length === 0) return;
+  const flushOfflineQueueToFirebase = useCallback(async (): Promise<boolean> => {
+    if (!isOnline || !authReady || !authUser) return false;
+    if (getPendingSessions().length === 0) return true;
+    if (flushingRef.current) return false;
 
-    let cancelled = false;
-    void flushPendingSessionsToCloud({
-      user: authUser,
-      profile: userProfile,
-      saveSession: saveCompletedGameSession,
-    }).then(({ syncedCount, latestProfile }) => {
-      if (cancelled) return;
-      setPendingCount(getPendingSessions().length);
+    flushingRef.current = true;
+    try {
+      const { syncedCount, latestProfile } = await flushPendingSessionsToCloud({
+        user: authUser,
+        profile: userProfileRef.current,
+        saveSession: saveCompletedGameSession,
+      });
+      const remaining = getPendingSessions().length;
+      setPendingCount(remaining);
       if (syncedCount > 0 && latestProfile) {
         setUserProfile(latestProfile);
         setBestScore((prev) => {
@@ -255,12 +267,30 @@ export default function App() {
           return combined;
         });
       }
-    });
+      return remaining === 0;
+    } finally {
+      flushingRef.current = false;
+    }
+  }, [authReady, authUser, isOnline]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [authReady, authUser, isOnline, userProfile]);
+  // Flush any queued offline rounds to Firestore once connectivity and auth are active
+  useEffect(() => {
+    if (!isOnline || !authReady || !authUser) return;
+    if (getPendingSessions().length === 0) return;
+    void flushOfflineQueueToFirebase();
+  }, [authReady, authUser, flushOfflineQueueToFirebase, isOnline]);
+
+  const handleManualSaveToFirebase = useCallback(async (): Promise<boolean> => {
+    if (!authUser || !authReady) return false;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncState('offline');
+      return false;
+    }
+    setSyncState('saving');
+    const syncedAll = await flushOfflineQueueToFirebase();
+    setSyncState(syncedAll ? 'saved' : !navigator.onLine ? 'offline' : 'error');
+    return syncedAll;
+  }, [authReady, authUser, flushOfflineQueueToFirebase]);
 
   // Persist completed round locally first, then upload to Firestore or queue offline
   useEffect(() => {
@@ -272,10 +302,11 @@ export default function App() {
     if (sessionSavedRef.current) return;
 
     sessionSavedRef.current = true;
+    const activeProfile = userProfileRef.current;
     const offlineRecord = buildPendingSession({
       uid: authUser?.uid ?? null,
       studentName:
-        userProfile?.displayName ||
+        activeProfile?.displayName ||
         authUser?.displayName ||
         authUser?.email?.split('@')[0] ||
         'Murid',
@@ -299,7 +330,7 @@ export default function App() {
 
     void saveCompletedGameSession({
       user: authUser,
-      profile: userProfile,
+      profile: activeProfile,
       score: gameState.score,
       mistakes: gameState.mistakes,
       bestStreak: gameState.bestStreak,
@@ -337,7 +368,6 @@ export default function App() {
     gameState.phase,
     gameState.score,
     isOnline,
-    userProfile,
   ]);
 
   // Sync body dataset state for testability and shell coherence
@@ -357,16 +387,19 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [adminOpen, gameState.phase, recordsOpen, studyOpen]);
 
-  const showTransientFeedback = useCallback((type: 'success' | 'error', message: string) => {
-    setFeedback({ type, message });
-    if (feedbackTimerRef.current !== null) {
-      window.clearTimeout(feedbackTimerRef.current);
-    }
-    feedbackTimerRef.current = window.setTimeout(() => {
-      setFeedback(null);
-      feedbackTimerRef.current = null;
-    }, 2400);
-  }, []);
+  const showTransientFeedback = useCallback(
+    (type: 'success' | 'error', message: string, durationMs = 2400) => {
+      setFeedback({ type, message });
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setFeedback(null);
+        feedbackTimerRef.current = null;
+      }, durationMs);
+    },
+    [],
+  );
 
   const startGame = useCallback(() => {
     if (!canStartGame({ authReady, isSignedIn: Boolean(authUser) })) {
@@ -376,6 +409,7 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    const startingFromTitle = gameStateRef.current.phase === 'title';
     setStudyOpen(false);
     setRecordsOpen(false);
     setAdminOpen(false);
@@ -390,10 +424,17 @@ export default function App() {
     soundEngine.unlock();
     soundEngine.playClick();
     const firstTarget = getTargetAnimal(next);
-    if (firstTarget) {
+    if (startingFromTitle) {
+      showTransientFeedback(
+        'success',
+        "Misi: Ihumo' hopod, tayam, id kinoyonon diti · Cari 10 haiwan di kawasan ini",
+        4800,
+      );
+      soundEngine.speakMissionIntro(firstTarget);
+    } else if (firstTarget) {
       soundEngine.speakTargetPrompt(firstTarget);
     }
-  }, [authReady, authUser]);
+  }, [authReady, authUser, showTransientFeedback]);
 
   const handleSelectAnimal = useCallback(
     (selectedId: AnimalId) => {
@@ -541,6 +582,7 @@ export default function App() {
         <TitleOverlay
           onStart={startGame}
           onOpenStudy={() => setStudyOpen(true)}
+          onSpeakMission={() => soundEngine.speakMissionIntro()}
           authReady={authReady}
           isSignedIn={Boolean(authUser)}
           isAdmin={isAdmin}
@@ -570,6 +612,7 @@ export default function App() {
           onSpeakTarget={() => targetAnimal && soundEngine.speakKadazandusun(targetAnimal)}
           onSelectNearby={handleSelectAnimal}
           onJoystickMove={(x, y) => worldRef.current?.setJoystickVector(x, y)}
+          onResetCamera={() => worldRef.current?.resetCamera()}
           onToggleMute={toggleMute}
           onPause={() => setGameState((prev) => ({ ...prev, phase: 'paused' }))}
           onOpenStudy={() => setStudyOpen(true)}
@@ -603,6 +646,7 @@ export default function App() {
           authBusy={authBusy}
           authError={authError}
           onGoogleSignIn={() => void handleGoogleSignIn()}
+          onSaveToFirebase={() => void handleManualSaveToFirebase()}
           onSignOut={() => void handleSignOut()}
           onBackToTitle={() => {
             worldRef.current?.resetWorld();
@@ -621,7 +665,10 @@ export default function App() {
         <StudentRecordsModal
           uid={authUser.uid}
           profile={userProfile}
+          isOnline={isOnline}
+          pendingCount={pendingCount}
           authBusy={authBusy}
+          onSaveToFirebase={() => handleManualSaveToFirebase()}
           onSignOut={() => void handleSignOut()}
           onClose={() => setRecordsOpen(false)}
         />

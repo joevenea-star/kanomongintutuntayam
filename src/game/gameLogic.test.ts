@@ -4,6 +4,8 @@ import { ANIMALS } from './animalsData';
 import {
   calculateStarRating,
   clampPlayerToMeadow,
+  computeCameraRelativeMovement,
+  computeOrbitCameraOffset,
   createInitialGameState,
   createRoundQueue,
   evaluateAnimalSelection,
@@ -91,4 +93,23 @@ test('groundHeightAt forms pond basin near Sada and stays finite', () => {
   assert.equal(calculateStarRating(0), 3);
   assert.equal(calculateStarRating(3), 2);
   assert.equal(calculateStarRating(6), 1);
+});
+
+test('computeCameraRelativeMovement aligns forward and right across 360-degree orbit angles', () => {
+  const north = computeCameraRelativeMovement(0, 1, 0);
+  assert.ok(Math.abs(north.x) < 1e-6);
+  assert.ok(Math.abs(north.z - -1) < 1e-6);
+
+  const west = computeCameraRelativeMovement(0, 1, Math.PI / 2);
+  assert.ok(Math.abs(west.x - -1) < 1e-6);
+  assert.ok(Math.abs(west.z) < 1e-6);
+
+  const south = computeCameraRelativeMovement(1, 0, Math.PI);
+  assert.ok(Math.abs(south.x - -1) < 1e-6);
+  assert.ok(Math.abs(south.z) < 1e-6);
+
+  const orbit90 = computeOrbitCameraOffset(Math.PI / 2, 0.48, 11.5);
+  assert.ok(orbit90.dx > 9);
+  assert.ok(Math.abs(orbit90.dz) < 1e-6);
+  assert.ok(orbit90.lookX < -1);
 });

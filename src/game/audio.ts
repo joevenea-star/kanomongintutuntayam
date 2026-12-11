@@ -1,6 +1,7 @@
 import type { AnimalDef, AnimalId } from './animalsData';
 
 export const VICTORY_VOICE_TEXT = 'Osonong kopio! Noihum nu ngawi tongotayam!';
+export const MISSION_VOICE_TEXT = 'Ihumo’ hopod, tayam, id kinoyonon diti.';
 
 export function getSpokenWord(kadazan: string): string {
   return kadazan.replace(/'/g, '’').trim();
@@ -8,6 +9,13 @@ export function getSpokenWord(kadazan: string): string {
 
 export function formatPromptVoice(animal: Pick<AnimalDef, 'kadazan'>): string {
   return `Ihumo’ ${getSpokenWord(animal.kadazan)}`;
+}
+
+export function formatMissionVoice(firstTarget?: Pick<AnimalDef, 'kadazan'> | null): string {
+  if (firstTarget) {
+    return `${MISSION_VOICE_TEXT} ${formatPromptVoice(firstTarget)}`;
+  }
+  return MISSION_VOICE_TEXT;
 }
 
 export function formatCorrectVoice(
@@ -414,6 +422,12 @@ class SoundEngine {
     this.unlock();
     this.playAnimalChirp(animal.id);
     this.speakIndonesian(getSpokenWord(animal.kadazan), 0.85);
+  }
+
+  speakMissionIntro(firstTarget?: AnimalDef | null) {
+    if (this.muted || typeof window === 'undefined') return;
+    this.unlock();
+    this.speakIndonesian(formatMissionVoice(firstTarget), 0.86);
   }
 
   speakTargetPrompt(animal: AnimalDef) {

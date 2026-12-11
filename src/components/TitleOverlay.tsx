@@ -1,4 +1,4 @@
-import { Award, BookOpen, LogOut, Play, ShieldCheck } from 'lucide-react';
+import { Award, BookOpen, LogOut, Play, ShieldCheck, Volume2 } from 'lucide-react';
 import type { StudentProfileRecord } from '../services/gameRecords';
 import { OfflineIndicator } from './OfflineIndicator';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -6,6 +6,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface TitleOverlayProps {
   onStart: () => void;
   onOpenStudy: () => void;
+  onSpeakMission: () => void;
   authReady: boolean;
   isSignedIn: boolean;
   isAdmin: boolean;
@@ -46,6 +47,7 @@ function GoogleIcon() {
 export function TitleOverlay({
   onStart,
   onOpenStudy,
+  onSpeakMission,
   authReady,
   isSignedIn,
   isAdmin,
@@ -148,22 +150,16 @@ export function TitleOverlay({
 
       {/* Primary Title Card anchored cleanly on left/center-left leaving 3D vista open */}
       <div className="w-full max-w-lg mx-auto md:mx-0 md:ml-6 bg-[#FFFDF7]/95 border-2 border-[#EAB308] rounded-3xl p-5 sm:p-8 shadow-2xl pointer-events-auto">
-        {/* Bespoke Inline SVG Emblem Lockup */}
+        {/* Game Profile Emblem Lockup */}
         <div className="flex items-center gap-4 mb-4">
-          <svg viewBox="0 0 64 64" className="w-14 h-14 shrink-0" aria-hidden="true">
-            <circle cx="32" cy="32" r="30" fill="#FEF3C7" stroke="#D97706" strokeWidth="3" />
-            <circle cx="46" cy="18" r="7" fill="#F59E0B" />
-            <path
-              d="M8 46 L22 24 L31 33 L41 19 L56 46 Z"
-              fill="#15803D"
-              stroke="#14532D"
-              strokeWidth="2"
-              strokeLinejoin="round"
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden shrink-0 border-2 border-[#EAB308] shadow-md">
+            <img
+              src="/assets/aistudio/Kano_mongintutun_tayam_f1fda682.png"
+              alt="Logo Kano Mongintutun Tayam"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover scale-[1.03]"
             />
-            <path d="M22 24 L27 30 L22 31 L18 29 Z" fill="#F8FAFC" />
-            <path d="M41 19 L46 28 L41 29 L37 26 Z" fill="#F8FAFC" />
-            <path d="M8 46 Q32 41 56 46 L52 52 Q32 56 12 52 Z" fill="#22C55E" />
-          </svg>
+          </div>
           <div>
             <p className="text-xs font-semibold tracking-wide text-[#B45309] uppercase">
               Boros Kadazandusun Toun 1
@@ -178,10 +174,29 @@ export function TitleOverlay({
           Ihumo&apos; Tayam — Ngaran Tayam
         </p>
 
-        <p className="text-sm sm:text-base text-[#374151] leading-relaxed mb-5">
-          Explore the sunlit meadow around Mount Kinabalu, listen to each Kadazandusun animal name,
-          and guide your explorer to find all 10 friendly animals.
-        </p>
+        <div className="mb-5 rounded-2xl bg-[#F0FDF4] border border-[#BBF7D0] px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-[#15803D]">
+              Misi Permainan
+            </div>
+            <div className="font-display text-sm sm:text-base font-bold text-[#14532D] leading-snug">
+              &ldquo;Ihumo&apos; hopod, tayam, id kinoyonon diti&rdquo;
+            </div>
+            <div className="text-xs text-[#374151] font-medium">
+              Maksud: Cari 10 haiwan di kawasan ini.
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="speak-mission-btn"
+            onClick={onSpeakMission}
+            aria-label="Dengar suara penerangan misi"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-white text-xs font-display font-bold shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Dengar Misi</span>
+          </button>
+        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {isSignedIn && authReady ? (
@@ -252,7 +267,7 @@ export function TitleOverlay({
       <div className="text-center">
         <p className="inline-block px-4 py-1.5 rounded-lg bg-[#1C2B1E]/80 text-white text-xs sm:text-sm font-medium">
           {isSignedIn
-            ? 'WASD / Panah · Gerak · Klik Tayam · Space Pilih · Enter Mula · Esc Jeda'
+            ? 'WASD / Panah · Gerak · Seret / Q & E · Lihat 360° · Klik Tayam · Space Pilih · Esc Jeda'
             : 'Log masuk akaun Google dahulu untuk mula · Kaad Boros tersedia untuk ulang kaji'}
         </p>
       </div>

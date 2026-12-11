@@ -99,6 +99,7 @@ interface VictoryModalProps {
   authBusy?: boolean;
   authError?: string | null;
   onGoogleSignIn: () => void;
+  onSaveToFirebase?: () => void;
   onSignOut?: () => void;
   onBackToTitle?: () => void;
   onPlayAgain: () => void;
@@ -116,6 +117,7 @@ export function VictoryModal({
   authBusy = false,
   authError = null,
   onGoogleSignIn,
+  onSaveToFirebase,
   onSignOut,
   onBackToTitle,
   onPlayAgain,
@@ -174,29 +176,40 @@ export function VictoryModal({
           </div>
         </div>
 
-        <div className="mb-5 text-xs font-medium">
+        <div className="mb-5 text-xs font-medium space-y-2">
           {isSignedIn ? (
-            <div
-              className={`rounded-xl px-3 py-2 border ${
-                syncState === 'saved'
-                  ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
-                  : syncState === 'offline'
-                    ? 'bg-[#FFFBEB] border-[#F59E0B] text-[#92400E]'
-                    : syncState === 'error'
-                      ? 'bg-[#FEF2F2] border-[#FCA5A5] text-[#991B1B]'
-                      : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
-              }`}
-            >
-              {syncState === 'saving'
-                ? 'Menyimpan rekod ke Firebase...'
-                : syncState === 'saved'
-                  ? 'Skor berjaya disimpan ke Firebase.'
-                  : syncState === 'offline'
-                    ? 'Skor disimpan luar talian (akan disegerak apabila ada internet).'
-                    : syncState === 'error'
-                      ? 'Gagal menyimpan rekod ke Firebase.'
-                      : 'Sedia untuk menyimpan rekod.'}
-            </div>
+            <>
+              <div
+                className={`rounded-xl px-3 py-2 border ${
+                  syncState === 'saved'
+                    ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
+                    : syncState === 'offline'
+                      ? 'bg-[#FFFBEB] border-[#F59E0B] text-[#92400E]'
+                      : syncState === 'error'
+                        ? 'bg-[#FEF2F2] border-[#FCA5A5] text-[#991B1B]'
+                        : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                }`}
+              >
+                {syncState === 'saving'
+                  ? 'Menyimpan rekod ke Firebase...'
+                  : syncState === 'saved'
+                    ? 'Skor berjaya disimpan ke Firebase.'
+                    : syncState === 'offline'
+                      ? 'Skor disimpan luar talian (akan disegerak apabila ada internet).'
+                      : syncState === 'error'
+                        ? 'Gagal menyimpan rekod ke Firebase.'
+                        : 'Sedia untuk menyimpan rekod.'}
+              </div>
+              {onSaveToFirebase && isOnline && (syncState === 'error' || syncState === 'offline') && (
+                <button
+                  type="button"
+                  onClick={onSaveToFirebase}
+                  className="w-full rounded-xl px-3 py-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold cursor-pointer"
+                >
+                  Simpan ke Firebase Sekarang
+                </button>
+              )}
+            </>
           ) : !isOnline ? (
             <div className="rounded-xl px-3 py-2 bg-[#FFFBEB] border border-[#F59E0B] text-[#92400E]">
               Skor disimpan secara tempatan pada peranti ini (Mod Luar Talian).

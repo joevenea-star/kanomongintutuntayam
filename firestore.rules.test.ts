@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import {
   BOOTSTRAP_ADMIN_UID,
+  computeNextProfileStats,
   isBootstrappedAdmin,
   isBootstrappedAdminEmail,
   isValidFirebaseId,
@@ -106,4 +107,15 @@ test('firestore.rules enforces Eight Pillars, Admin UID, PII isolation, RBAC, an
       `Expected rules match block for ${collectionPath}`,
     );
   }
+});
+
+test('computeNextProfileStats increments authoritative server gamesCompleted by +1 for rule compliance', () => {
+  const created = computeNextProfileStats({ existingDoc: null, sessionScore: 950 });
+  assert.deepEqual(created, { bestScore: 950, gamesCompleted: 1 });
+
+  const updated = computeNextProfileStats({
+    existingDoc: { bestScore: 1200, gamesCompleted: 4 },
+    sessionScore: 800,
+  });
+  assert.deepEqual(updated, { bestScore: 1200, gamesCompleted: 5 });
 });

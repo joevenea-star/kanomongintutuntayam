@@ -18,6 +18,7 @@ import {
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import { calculateStarRating } from '../game/gameLogic';
 import {
+  computeNextProfileStats,
   isBootstrappedAdmin,
   isValidFirebaseId,
   sanitizeGameSessionInput,
@@ -237,8 +238,7 @@ export async function saveCompletedGameSession(params: {
   const sessionRef = doc(db, 'gameSessions', sessionId);
   const userRef = doc(db, 'users', user.uid);
 
-  let currentBestScore = profile?.bestScore ?? 0;
-  let currentGamesCompleted = profile?.gamesCompleted ?? 0;
+  let existingDoc: { bestScore: number; gamesCompleted: number } | null = null;
   let userExists = false;
   let existingRole: 'murid' | 'admin' = profile?.role ?? 'murid';
 
@@ -247,16 +247,20 @@ export async function saveCompletedGameSession(params: {
     if (userSnap.exists()) {
       userExists = true;
       const data = userSnap.data();
-      currentBestScore = Math.max(currentBestScore, Number(data.bestScore) || 0);
-      currentGamesCompleted = Math.max(currentGamesCompleted, Number(data.gamesCompleted) || 0);
+      existingDoc = {
+        bestScore: Number(data.bestScore) || 0,
+        gamesCompleted: Number(data.gamesCompleted) || 0,
+      };
       existingRole = data.role === 'admin' ? 'admin' : 'murid';
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
   }
 
-  const nextBestScore = Math.max(currentBestScore, sanitizedSession.score);
-  const nextGamesCompleted = currentGamesCompleted + 1;
+  const { bestScore: nextBestScore, gamesCompleted: nextGamesCompleted } = computeNextProfileStats({
+    existingDoc,
+    sessionScore: sanitizedSession.score,
+  });
   const isAdmin =
     isBootstrappedAdmin(user.uid, user.email, user.emailVerified) || existingRole === 'admin';
 
@@ -269,6 +273,8 @@ export async function saveCompletedGameSession(params: {
     gamesCompleted: nextGamesCompleted,
   });
 
+  const verifiedEmail = validateEmailValue(user.email);
+
   try {
     const batch = writeBatch(db);
     if (!userExists) {
@@ -278,6 +284,14 @@ export async function saveCompletedGameSession(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (verifiedEmail) {
+        batch.set(doc(db, 'users', user.uid, 'private', 'info'), {
+          uid: user.uid,
+          email: verifiedEmail,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     } else {
       batch.update(userRef, {
         displayName: sanitizedProfile.displayName,

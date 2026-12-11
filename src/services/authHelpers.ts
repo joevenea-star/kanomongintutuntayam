@@ -23,6 +23,13 @@ export function isInIframe(): boolean {
   }
 }
 
+export function isEmbeddedInAppBrowser(userAgent?: string): boolean {
+  const ua =
+    userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
+  if (!ua) return false;
+  return /FBAN|FBAV|Instagram|WhatsApp|Telegram|Line\/|MicroMessenger|; wv\)/i.test(ua);
+}
+
 export function shouldPreferRedirectAuth(_opts: {
   isStandalone: boolean;
   inIframe: boolean;
@@ -57,6 +64,8 @@ export function formatGoogleAuthError(code: string, hostname?: string): string |
       return 'Log masuk Google belum diaktifkan di Firebase Console.';
     case 'auth/web-storage-unsupported':
       return 'Pelayar menyekat kuki/storan untuk log masuk Google. Sila buka di Safari atau Chrome.';
+    case 'auth/too-many-requests':
+      return 'Terlalu banyak percubaan log masuk. Sila tunggu sebentar dan cuba lagi.';
     default:
       return code
         ? `Log masuk Google gagal (${code}). Sila cuba lagi.`

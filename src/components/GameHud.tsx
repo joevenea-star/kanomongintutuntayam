@@ -6,6 +6,7 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  Compass,
   HelpCircle,
   Pause,
   Volume2,
@@ -27,6 +28,7 @@ interface GameHudProps {
   onSpeakTarget: () => void;
   onSelectNearby: (id: AnimalId) => void;
   onJoystickMove: (x: number, y: number) => void;
+  onResetCamera: () => void;
   onToggleMute: () => void;
   onPause: () => void;
   onOpenStudy: () => void;
@@ -45,6 +47,7 @@ export function GameHud({
   onSpeakTarget,
   onSelectNearby,
   onJoystickMove,
+  onResetCamera,
   onToggleMute,
   onPause,
   onOpenStudy,
@@ -167,6 +170,22 @@ export function GameHud({
 
         {/* Top-Right Compact Utility Icons */}
         <div className="pointer-events-auto order-2 sm:order-3 flex items-center gap-2">
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="reset-camera-360-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onResetCamera();
+            }}
+            aria-label="Reset paparan 360 darjah"
+            title="Seret skrin atau tekan Q/E untuk lihat 360° · Klik untuk set semula"
+            className="h-11 px-2.5 rounded-xl bg-[#FFFDF7]/95 border border-[#E5E7EB] text-[#15803D] hover:bg-[#DCFCE7] flex items-center gap-1 shadow-md cursor-pointer font-display text-xs font-bold"
+          >
+            <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>360°</span>
+          </button>
+
           <button
             type="button"
             tabIndex={-1}

@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatCorrectVoice,
+  formatMissionVoice,
   formatPromptVoice,
   formatWrongVoice,
   getSpokenWord,
   isAppleMobileDevice,
+  MISSION_VOICE_TEXT,
   pickBestSpeechVoice,
   pickIndonesianVoice,
   resolveUtteranceConfig,
@@ -30,6 +32,15 @@ test('voice-over formatters match Kadazandusun voice-over scripts', () => {
     'Okon, iti Tasu. Ihumo’ Kara’',
   );
   assert.equal(VICTORY_VOICE_TEXT, 'Osonong kopio! Noihum nu ngawi tongotayam!');
+  assert.equal(
+    MISSION_VOICE_TEXT,
+    'Ihumo’ hopod, tayam, id kinoyonon diti.',
+  );
+  assert.equal(formatMissionVoice(), MISSION_VOICE_TEXT);
+  assert.equal(
+    formatMissionVoice({ kadazan: "Sada'" }),
+    'Ihumo’ hopod, tayam, id kinoyonon diti. Ihumo’ Sada’',
+  );
 });
 
 test('pickIndonesianVoice prefers id-ID and id* voices over other locales', () => {

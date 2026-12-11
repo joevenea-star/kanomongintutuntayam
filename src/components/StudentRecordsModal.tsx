@@ -10,7 +10,10 @@ import { getLocalSessionHistory, getPendingSessions } from '../services/offlineQ
 interface StudentRecordsModalProps {
   uid: string;
   profile: StudentProfileRecord | null;
+  isOnline?: boolean;
+  pendingCount?: number;
   authBusy?: boolean;
+  onSaveToFirebase?: () => Promise<boolean | void>;
   onSignOut?: () => void;
   onClose: () => void;
 }
@@ -24,13 +27,17 @@ function formatDuration(seconds: number): string {
 export function StudentRecordsModal({
   uid,
   profile,
+  isOnline = true,
+  pendingCount = 0,
   authBusy = false,
+  onSaveToFirebase,
   onSignOut,
   onClose,
 }: StudentRecordsModalProps) {
   const [sessions, setSessions] = useState<GameSessionRecord[]>([]);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isOfflineFallback, setIsOfflineFallback] = useState(false);
 
@@ -94,7 +101,41 @@ export function StudentRecordsModal({
     return () => {
       active = false;
     };
-  }, [uid]);
+  }, [pendingCount, uid]);
+
+  const handleSyncPending = async () => {
+    if (!onSaveToFirebase || syncing) return;
+    setSyncing(true);
+    setErrorMsg(null);
+    try {
+      const result = await onSaveToFirebase();
+      const pending = getPendingSessions();
+      const userPending = pending.filter((item) => item.uid === uid || item.uid === null);
+      setPendingIds(new Set(pending.map((item) => item.id)));
+      const cloudRows = await loadMyGameSessions(uid);
+      const pendingLocal: GameSessionRecord[] = userPending.map((item) => ({
+        id: item.id,
+        uid: item.uid || uid,
+        studentName: item.studentName,
+        score: item.score,
+        mistakes: item.mistakes,
+        bestStreak: item.bestStreak,
+        elapsedSeconds: item.elapsedSeconds,
+        foundCount: item.foundCount,
+        stars: item.stars,
+        createdAtMs: item.createdAtMs,
+      }));
+      setSessions([...pendingLocal, ...cloudRows].sort((a, b) => b.createdAtMs - a.createdAtMs));
+      setIsOfflineFallback(false);
+      if (result === false || userPending.length > 0) {
+        setErrorMsg('Gagal menyimpan rekod ke Firebase. Sila pastikan sambungan internet stabil dan cuba lagi.');
+      }
+    } catch {
+      setErrorMsg('Gagal menyimpan rekod ke Firebase.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <div
@@ -146,6 +187,20 @@ export function StudentRecordsModal({
         </div>
 
         <div className="overflow-y-auto p-4 sm:p-6">
+          {pendingIds.size > 0 && isOnline && onSaveToFirebase && (
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D] px-4 py-2.5 text-xs font-medium mb-4">
+              <span>{pendingIds.size} rekod belum disegerak ke Firebase.</span>
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void handleSyncPending()}
+                className="px-3 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {syncing ? 'Menyimpan...' : 'Simpan ke Firebase'}
+              </button>
+            </div>
+          )}
+
           {isOfflineFallback && (
             <div className="rounded-xl bg-[#FFFBEB] border border-[#F59E0B] text-[#92400E] px-4 py-2.5 text-xs font-medium mb-4">
               Menunjukkan rekod luar talian yang disimpan di peranti ini.

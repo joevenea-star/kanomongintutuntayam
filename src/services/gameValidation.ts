@@ -14,6 +14,7 @@ export const MAX_EMAIL_LENGTH = userPrivateSchema.email.maxLength;
 export const MAX_STUDENT_NAME_LENGTH = gameSessionSchema.studentName.maxLength;
 
 export const MAX_SCORE = 1900;
+export const MAX_GAMES_COMPLETED = 100000;
 export const MAX_MISTAKES = 500;
 export const MAX_STREAK = 10;
 export const MAX_ELAPSED_SECONDS = 86400;
@@ -81,7 +82,7 @@ export function sanitizeUserProfileInput(params: {
     photoURL: sanitizePhotoUrl(params.photoURL),
     role: params.role === 'admin' ? 'admin' : 'murid',
     bestScore: Math.max(0, Math.min(MAX_SCORE, Math.round(params.bestScore || 0))),
-    gamesCompleted: Math.max(0, Math.min(MAX_SCORE, Math.round(params.gamesCompleted || 0))),
+    gamesCompleted: Math.max(0, Math.min(MAX_GAMES_COMPLETED, Math.round(params.gamesCompleted || 0))),
   };
 }
 
@@ -97,7 +98,7 @@ export function validateUserProfilePayload(payload: SanitizedUserProfilePayload)
   if (
     !Number.isInteger(payload.gamesCompleted) ||
     payload.gamesCompleted < 0 ||
-    payload.gamesCompleted > MAX_SCORE
+    payload.gamesCompleted > MAX_GAMES_COMPLETED
   ) {
     return 'Invalid gamesCompleted';
   }
@@ -187,4 +188,18 @@ export function validateEmailValue(email: string | null | undefined): string | n
     return null;
   }
   return normalized;
+}
+
+export function computeNextProfileStats(params: {
+  existingDoc: { bestScore: number; gamesCompleted: number } | null;
+  sessionScore: number;
+}): { bestScore: number; gamesCompleted: number } {
+  const baseBest = params.existingDoc ? Math.max(0, Math.round(params.existingDoc.bestScore || 0)) : 0;
+  const baseGames = params.existingDoc
+    ? Math.max(0, Math.round(params.existingDoc.gamesCompleted || 0))
+    : 0;
+  return {
+    bestScore: Math.min(MAX_SCORE, Math.max(baseBest, Math.round(params.sessionScore || 0))),
+    gamesCompleted: Math.min(MAX_GAMES_COMPLETED, baseGames + 1),
+  };
 }

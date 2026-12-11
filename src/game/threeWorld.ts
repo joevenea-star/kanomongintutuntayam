@@ -4,6 +4,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ANIMALS, type AnimalId } from './animalsData';
 import {
   clampPlayerToMeadow,
+  computeCameraRelativeMovement,
+  computeOrbitCameraOffset,
   findNearestAnimal,
   groundHeightAt,
   MEADOW_RADIUS,
@@ -21,6 +23,7 @@ export interface WorldController {
   setJoystickVector: (x: number, y: number) => void;
   markAnimalFound: (id: AnimalId) => void;
   resetWorld: () => void;
+  resetCamera: () => void;
   triggerCelebration: (id: AnimalId) => void;
   triggerWrongShake: (id: AnimalId) => void;
   getPlayerPosition: () => { x: number; z: number };
@@ -347,7 +350,12 @@ export function createMeadowWorld(
   let pendingClickAnimalId: AnimalId | null = null;
   const shakeTimerByAnimal = new Map<AnimalId, number>();
 
-  // Camera follow state
+  // Camera 360-degree orbit & follow state
+  const DEFAULT_ORBIT_PITCH = 0.48;
+  const DEFAULT_ORBIT_DISTANCE = 11.5;
+  let orbitYaw = 0;
+  let orbitPitch = DEFAULT_ORBIT_PITCH;
+  let orbitDistance = DEFAULT_ORBIT_DISTANCE;
   const camPos = new THREE.Vector3(7, 8.2, 16);
   const camLook = new THREE.Vector3(0, 1.3, 0);
   camera.position.copy(camPos);
@@ -357,20 +365,18 @@ export function createMeadowWorld(
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
 
-  let tapCandidateAnimalId: AnimalId | null = null;
-  let tapStartX = 0;
-  let tapStartY = 0;
+  let activeDragPointerId: number | null = null;
+  let pointerStartX = 0;
+  let pointerStartY = 0;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
+  let isDraggingOrbit = false;
 
-  const onPointerDown = (e: PointerEvent) => {
-    if (currentPhase !== 'playing') return;
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+  const handleTapAt = (clientX: number, clientY: number) => {
     const rect = renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    tapCandidateAnimalId = null;
-    tapStartX = e.clientX;
-    tapStartY = e.clientY;
-    pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(pointerNDC, camera);
     const animalHits = raycaster.intersectObjects(hitTargets, false);
@@ -385,7 +391,7 @@ export function createMeadowWorld(
           if (dist <= 4.2) {
             pendingClickAnimalId = null;
             clickTargetPos = null;
-            tapCandidateAnimalId = id;
+            callbacksRef.current.onSelectAnimal(id);
           } else {
             // Walk smoothly toward the clicked animal and select upon arrival
             soundEngine.warmUpSpeechFromSilentGesture();
@@ -411,23 +417,81 @@ export function createMeadowWorld(
     }
   };
 
-  const onPointerUp = (e: PointerEvent) => {
-    const candidate = tapCandidateAnimalId;
-    tapCandidateAnimalId = null;
-    if (!candidate || currentPhase !== 'playing') return;
-    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) <= 18) {
-      callbacksRef.current.onSelectAnimal(candidate);
+  const onPointerDown = (e: PointerEvent) => {
+    if (currentPhase !== 'playing') return;
+    if (e.button !== 0 && e.button !== 2 && e.pointerType === 'mouse') return;
+    activeDragPointerId = e.pointerId;
+    pointerStartX = e.clientX;
+    pointerStartY = e.clientY;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    isDraggingOrbit = false;
+  };
+
+  const onPointerMove = (e: PointerEvent) => {
+    if (currentPhase !== 'playing' || activeDragPointerId !== e.pointerId) return;
+    const dx = e.clientX - lastPointerX;
+    const dy = e.clientY - lastPointerY;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+
+    if (!isDraggingOrbit && Math.hypot(e.clientX - pointerStartX, e.clientY - pointerStartY) > 8) {
+      isDraggingOrbit = true;
+    }
+    if (isDraggingOrbit) {
+      orbitYaw -= dx * 0.007;
+      orbitPitch = Math.max(0.22, Math.min(0.85, orbitPitch + dy * 0.005));
     }
   };
 
+  const onPointerUp = (e: PointerEvent) => {
+    if (activeDragPointerId !== e.pointerId) return;
+    const wasDragging = isDraggingOrbit;
+    activeDragPointerId = null;
+    isDraggingOrbit = false;
+    if (currentPhase !== 'playing' || wasDragging) return;
+    if (e.button === 0 || e.pointerType !== 'mouse') {
+      handleTapAt(e.clientX, e.clientY);
+    }
+  };
+
+  const onPointerCancel = () => {
+    activeDragPointerId = null;
+    isDraggingOrbit = false;
+  };
+
+  const onWheel = (e: WheelEvent) => {
+    if (currentPhase !== 'playing') return;
+    e.preventDefault();
+    orbitDistance = Math.max(6, Math.min(16, orbitDistance + e.deltaY * 0.008));
+  };
+
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
-  renderer.domElement.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerCancel);
+  renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+    if (
+      [
+        'ArrowUp',
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
+        'KeyW',
+        'KeyA',
+        'KeyS',
+        'KeyD',
+        'KeyQ',
+        'KeyE',
+      ].includes(e.code)
+    ) {
       keysPressed.add(e.code);
-      clickTargetPos = null;
-      pendingClickAnimalId = null;
+      if (e.code !== 'KeyQ' && e.code !== 'KeyE') {
+        clickTargetPos = null;
+        pendingClickAnimalId = null;
+      }
     }
   };
   const onKeyUp = (e: KeyboardEvent) => {
@@ -556,16 +620,26 @@ export function createMeadowWorld(
       camera.position.copy(camPos);
       camera.lookAt(camLook);
     } else if (currentPhase === 'playing') {
-      // Movement vector from keyboard + virtual joystick + click-to-walk
-      let moveX = joyX;
-      let moveZ = joyY;
+      // 360-degree keyboard camera orbit (Q = left, E = right)
+      if (keysPressed.has('KeyQ')) orbitYaw += 2.2 * dt;
+      if (keysPressed.has('KeyE')) orbitYaw -= 2.2 * dt;
 
-      if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) moveX -= 1;
-      if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) moveX += 1;
-      if (keysPressed.has('KeyW') || keysPressed.has('ArrowUp')) moveZ -= 1;
-      if (keysPressed.has('KeyS') || keysPressed.has('ArrowDown')) moveZ += 1;
+      // Movement vector from keyboard + virtual joystick (camera-relative) or click-to-walk (world-space)
+      let inputRight = joyX;
+      let inputBack = joyY;
 
-      if (Math.abs(moveX) < 0.05 && Math.abs(moveZ) < 0.05 && clickTargetPos) {
+      if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) inputRight -= 1;
+      if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) inputRight += 1;
+      if (keysPressed.has('KeyW') || keysPressed.has('ArrowUp')) inputBack -= 1;
+      if (keysPressed.has('KeyS') || keysPressed.has('ArrowDown')) inputBack += 1;
+
+      let moveX = 0;
+      let moveZ = 0;
+      if (Math.abs(inputRight) >= 0.05 || Math.abs(inputBack) >= 0.05) {
+        const relative = computeCameraRelativeMovement(inputRight, -inputBack, orbitYaw);
+        moveX = relative.x;
+        moveZ = relative.z;
+      } else if (clickTargetPos) {
         const dx = clickTargetPos.x - player.root.position.x;
         const dz = clickTargetPos.z - player.root.position.z;
         const dist = Math.sqrt(dx * dx + dz * dz);
@@ -636,10 +710,19 @@ export function createMeadowWorld(
       const bobY = isMoving ? Math.abs(Math.sin(walkCycle)) * 0.08 : 0;
       player.root.position.y = py + bobY + (Math.hypot(player.root.position.x, player.root.position.z) < 3.1 ? 0.08 : 0);
 
-      // Smooth third-person follow camera angled slightly downward toward meadow & Kinabalu horizon
-      const followAlpha = 1 - Math.exp(-7.5 * dt);
-      _vec3A.set(player.root.position.x, player.root.position.y + 6.4, player.root.position.z + 9.8);
-      _vec3B.set(player.root.position.x, player.root.position.y + 1.1, player.root.position.z - 2.0);
+      // Smooth 360-degree third-person orbit follow camera
+      const orbitOffset = computeOrbitCameraOffset(orbitYaw, orbitPitch, orbitDistance);
+      const desiredCamX = player.root.position.x + orbitOffset.dx;
+      const desiredCamZ = player.root.position.z + orbitOffset.dz;
+      const minCamY = groundHeightAt(desiredCamX, desiredCamZ) + 1.1;
+      const desiredCamY = Math.max(minCamY, player.root.position.y + orbitOffset.dy);
+      const followAlpha = 1 - Math.exp(-8.5 * dt);
+      _vec3A.set(desiredCamX, desiredCamY, desiredCamZ);
+      _vec3B.set(
+        player.root.position.x + orbitOffset.lookX,
+        player.root.position.y + 1.1,
+        player.root.position.z + orbitOffset.lookZ,
+      );
       camPos.lerp(_vec3A, followAlpha);
       camLook.lerp(_vec3B, followAlpha);
       camera.position.copy(camPos);
@@ -747,6 +830,9 @@ export function createMeadowWorld(
       player.root.position.set(0, groundHeightAt(0, 0) + 0.08, 0);
       playerYaw = Math.PI;
       player.root.rotation.y = playerYaw;
+      orbitYaw = 0;
+      orbitPitch = DEFAULT_ORBIT_PITCH;
+      orbitDistance = DEFAULT_ORBIT_DISTANCE;
       clickTargetPos = null;
       currentNearby = null;
       callbacksRef.current.onApproachAnimal(null);
@@ -756,8 +842,14 @@ export function createMeadowWorld(
         mat.map = rig.hiddenSignTexture;
         mat.needsUpdate = true;
       }
-      camPos.set(0, 6.4, 9.8);
-      camLook.set(0, 1.1, -2.0);
+      const orbitOffset = computeOrbitCameraOffset(orbitYaw, orbitPitch, orbitDistance);
+      camPos.set(orbitOffset.dx, orbitOffset.dy, orbitOffset.dz);
+      camLook.set(orbitOffset.lookX, 1.1, orbitOffset.lookZ);
+    },
+    resetCamera() {
+      orbitYaw = 0;
+      orbitPitch = DEFAULT_ORBIT_PITCH;
+      orbitDistance = DEFAULT_ORBIT_DISTANCE;
     },
     getPlayerPosition() {
       return { x: player.root.position.x, z: player.root.position.z };
@@ -773,7 +865,10 @@ export function createMeadowWorld(
       window.removeEventListener('blur', clearKeys);
       document.removeEventListener('visibilitychange', clearKeys);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      renderer.domElement.removeEventListener('wheel', onWheel);
 
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {

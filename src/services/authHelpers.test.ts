@@ -5,6 +5,7 @@ import {
   canFallbackToRedirect,
   canStartGame,
   formatGoogleAuthError,
+  isEmbeddedInAppBrowser,
   shouldPreferRedirectAuth,
 } from './authHelpers';
 
@@ -72,4 +73,21 @@ test('canStartGame blocks gameplay until auth is ready and user is signed in wit
   assert.equal(canStartGame({ authReady: false, isSignedIn: true }), false);
   assert.equal(canStartGame({ authReady: true, isSignedIn: false }), false);
   assert.equal(canStartGame({ authReady: true, isSignedIn: true }), true);
+});
+
+test('isEmbeddedInAppBrowser detects WhatsApp/Instagram/WebView and allows Safari/Chrome', () => {
+  assert.equal(
+    isEmbeddedInAppBrowser('Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36 Chrome/120.0'),
+    true,
+  );
+  assert.equal(
+    isEmbeddedInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) WhatsApp/2.24'),
+    true,
+  );
+  assert.equal(
+    isEmbeddedInAppBrowser(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1',
+    ),
+    false,
+  );
 });
